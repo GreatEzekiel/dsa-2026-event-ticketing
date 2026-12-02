@@ -1,8 +1,6 @@
 # AI Collaboration Log (`docs/ai-log.md`)
 
-> Every Build session requires at least one entry recording what was asked, what came back, what was wrong (or "nothing"), and what was changed.
-
-## Build 1 — Entry 1: Domain Core & React + Vite + Tailwind Scaffold
-- **Prompt Asked:** Generate Build 1 of EventPulse.ng with pure JavaScript domain modules (`errors.js`, `ids.js`, `inventory.js`, `waitlistQueue.js`), terminal `demo.js` and `benchmark-lookup.js` scripts, and a React.js + Vite + Tailwind CSS v4 starter UI.
-- **What Came Back:** Complete domain classes using whole-cent/kobo integer arithmetic, a linked-list FIFO waitlist queue, `Map`-indexed booking storage, CLI scripts, and a React sandbox page demonstrating the domain engine in the browser.
-- **What Was Wrong / Changed:** Verified that React state updates in `Build1SandboxPage.jsx` clone snapshot data rather than mutating domain class instances directly inside JSX render cycles, ensuring strict separation between `src/domain/` (pure JS, zero I/O) and React UI components.
+## Build 1 + Build 2 Combined Integration
+- **Prompt Asked:** Incorporate Build 1 (domain core, whole-kobo money, FIFO waitlist queue, `Map` lookup, demo, and benchmark) and Build 2 (pure search/filter, custom stable Merge Sort, user stories, `node:test` suites, and React + Vite + Tailwind UI) into a single cohesive React.js project zip.
+- **What Came Back:** Unified domain modules (`src/domain/`), terminal scripts (`scripts/`), automated tests (`test/build1.test.js`, `test/build2.test.js`), documentation (`docs/`), and an integrated React + Vite + Tailwind CSS v4 application (`CatalogExplorerPage.jsx` and `BookingSandboxPage.jsx`) sharing one live `EventCatalog` instance.
+- **What Was Wrong / Changed:** Connected `CatalogExplorerPage` and `BookingSandboxPage` through a single `EventCatalog` instance in `src/App.jsx` so filtering/sorting in Build 2 reflects live seat changes and waitlist activity from Build 1.

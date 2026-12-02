@@ -1,13 +1,15 @@
-# Build 1 Milestones & Definition of Done
+# Combined Build 1 & Build 2 Milestones
 
 ## Build 1: Domain Core in the Terminal & React Scaffold (`build-1`)
+- [x] `src/domain/errors.js`: Custom `DomainError` class with explicit codes (`SOLD_OUT`, `INVALID_QTY`, `INVALID_AMOUNT`, `NOT_FOUND`, `DUPLICATE_WAITLIST`, `ALREADY_CANCELLED`).
+- [x] `src/domain/ids.js` & `src/domain/browserIds.js`: Unique entity IDs and booking references (`TKT-XXXXXX`).
+- [x] `src/domain/waitlistQueue.js`: Singly-linked-list FIFO queue with O(1) `enqueue`, `dequeue`, and `peek`.
+- [x] `src/domain/inventory.js`: Whole-integer currency (`kobo`/`cents`), `TicketTier`, `EventCatalog`, capacity enforcement, cancellation seat restoration, and `Map`-backed O(1) lookup by reference.
+- [x] `scripts/demo.js`, `scripts/benchmark-lookup.js`, and `test/build1.test.js`.
 
-### Core Deliverables
-- [x] `src/domain/errors.js`: Custom `DomainError` class with explicit codes (`SOLD_OUT`, `INVALID_QTY`, `NOT_FOUND`, `INVALID_STATE`).
-- [x] `src/domain/ids.js`: Collision-resistant entity IDs (`evt_`, `tier_`, `bkg_`, `wl_`) and uppercase booking references (`TKT-XXXXXX`).
-- [x] `src/domain/inventory.js`: Events, ticket tiers, whole-unit money (`kobo` / `cents`, zero floating-point decimals), capacity enforcement, cancellation seat release, and `Map`-backed O(1) booking lookup.
-- [x] `src/domain/waitlistQueue.js`: First-in-first-out (FIFO) queue implemented via a singly linked list (`head` and `tail` pointers for O(1) `enqueue` and `dequeue`).
-- [x] `scripts/demo.js`: Terminal simulation demonstrating Ada booking 2 of 3 seats, Bayo receiving `SOLD_OUT` when requesting 2 with 1 remaining, event sellout, 2 attendees joining the FIFO waitlist, `Map` lookup by reference, and Ada cancelling to surface the next attendee in line.
-- [x] `scripts/benchmark-lookup.js`: Performance comparison of 500 lookups across 100,000 bookings (`Array.find` vs `Map.get`).
-- [x] React.js + Vite + Tailwind CSS v4 scaffold (`src/App.jsx`, `src/components/Navbar.jsx`, `src/pages/Build1SandboxPage.jsx`).
-- [x] `docs/ai-log.md`: Initial Build 1 entry logged.
+## Build 2: Search, Sorting, User Stories & First Tests (`build-2`)
+- [x] `src/domain/mergeSort.js`: Custom divide-and-conquer Merge Sort with tie-preserving stability (`<=`) and pluggable comparators (`byDateAsc`, `byPriceAsc`, `byPriceDesc`, `bySeatsDesc`, `byTitleAsc`).
+- [x] `src/domain/search.js`: Pure `extractCities`, `filterEvents`, and `searchAndSortEvents` pipeline without mutating inputs.
+- [x] `docs/user-stories.md`: Role-based stories and acceptance criteria.
+- [x] `test/build2.test.js`: Automated `node:test` verification for sorting, stability, and filtering.
+- [x] Unified React.js + Vite + Tailwind CSS v4 frontend (`CatalogExplorerPage.jsx` + `BookingSandboxPage.jsx`).

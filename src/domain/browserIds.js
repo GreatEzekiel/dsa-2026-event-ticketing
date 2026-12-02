@@ -1,9 +1,3 @@
-/**
- * Browser-safe ID & Reference helper for React UI sandbox usage.
- * Keeps src/domain/ids.js pure Node.js while allowing React components
- * to run the exact same domain rules in the browser.
- */
-
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 function randomChars(length) {

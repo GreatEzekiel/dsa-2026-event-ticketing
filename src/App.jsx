@@ -1,40 +1,100 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import Navbar from './components/Navbar.jsx';
-import Build1SandboxPage from './pages/Build1SandboxPage.jsx';
+import CatalogExplorerPage from './pages/CatalogExplorerPage.jsx';
+import BookingSandboxPage from './pages/BookingSandboxPage.jsx';
+import { EventCatalog } from './domain/inventory.js';
+import { createBrowserId, createBrowserBookingReference } from './domain/browserIds.js';
+
+function seedCatalog() {
+  const catalog = new EventCatalog({
+    idGenerator: createBrowserId,
+    refGenerator: createBrowserBookingReference,
+  });
+
+  catalog.createEvent({
+    title: 'Awka Innovation & SME Bootcamp',
+    city: 'Awka',
+    venue: 'Prof. Kenneth Dike E-Library Auditorium, Awka',
+    startsAt: '2026-12-06T11:00:00Z',
+    tiers: [
+      { name: 'Bootcamp', priceCents: 180000, capacity: 40 },
+      { name: 'Mentor Plus', priceCents: 650000, capacity: 12 },
+    ],
+  });
+
+  catalog.createEvent({
+    title: 'Abuja Fintech & Digital Policy Forum',
+    city: 'Abuja',
+    venue: 'Transcorp Hilton Congress Hall, Abuja',
+    startsAt: '2026-12-12T09:00:00Z',
+    tiers: [
+      { name: 'Standard Delegate', priceCents: 750000, capacity: 30 },
+      { name: 'Executive Pass', priceCents: 2000000, capacity: 10 },
+    ],
+  });
+
+  catalog.createEvent({
+    title: 'Lagos Waterfront Jazz & Tech Mixer',
+    city: 'Lagos',
+    venue: 'Victoria Island Harbour Deck, Lagos',
+    startsAt: '2026-12-18T18:00:00Z',
+    tiers: [
+      { name: 'Regular Entry', priceCents: 500000, capacity: 50 },
+      { name: 'VIP Waterfront', priceCents: 1500000, capacity: 8 },
+    ],
+  });
+
+  return catalog;
+}
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('sandbox');
+  const catalogRef = useRef(null);
+  if (!catalogRef.current) {
+    catalogRef.current = seedCatalog();
+  }
+
+  const [activeView, setActiveView] = useState('catalog');
+  const [selectedEventId, setSelectedEventId] = useState(null);
+  const [filteredCount, setFilteredCount] = useState(null);
+  const [revision, setRevision] = useState(0);
+
+  void revision;
+  const catalog = catalogRef.current;
+  const allEvents = catalog.listEvents();
+
+  const handleInspectEvent = (eventId) => {
+    setSelectedEventId(eventId);
+    setActiveView('sandbox');
+  };
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-100 text-slate-900">
-      <Navbar activeTab={activeTab} setActiveTab={setActiveTab} />
+      <Navbar
+        activeView={activeView}
+        setActiveView={setActiveView}
+        totalCount={allEvents.length}
+        filteredCount={filteredCount ?? allEvents.length}
+      />
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-8">
-        {activeTab === 'sandbox' ? (
-          <Build1SandboxPage />
+        {activeView === 'catalog' ? (
+          <CatalogExplorerPage
+            events={allEvents}
+            onInspectEvent={handleInspectEvent}
+            onFilteredCountChange={setFilteredCount}
+          />
         ) : (
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
-            <h2 className="text-xl font-bold text-slate-900">
-              Build 1 Architecture &amp; Terminal Commands
-            </h2>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              Build 1 establishes the pure domain core in <code>src/domain/</code> (zero HTTP or
-              database I/O) paired with a React.js + Vite + Tailwind CSS v4 frontend shell.
-            </p>
-            <div className="rounded-xl bg-slate-900 text-slate-100 p-4 font-mono text-xs space-y-1.5">
-              <p className="text-emerald-400"># Run Build 1 terminal demo (Ada, Bayo SOLD_OUT, FIFO waitlist)</p>
-              <p>npm run demo</p>
-              <p className="text-emerald-400 pt-2"># Run 100,000-booking Array.find vs Map.get benchmark</p>
-              <p>npm run benchmark</p>
-              <p className="text-emerald-400 pt-2"># Run automated node:test unit suite</p>
-              <p>npm test</p>
-            </div>
-          </div>
+          <BookingSandboxPage
+            catalog={catalog}
+            selectedEventId={selectedEventId}
+            onSelectEventId={setSelectedEventId}
+            onMutate={() => setRevision((r) => r + 1)}
+          />
         )}
       </main>
 
       <footer className="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-500">
-        EventPulse.ng &bull; Build 1: Domain Core + React.js + Vite + Tailwind CSS
+        EventPulse.ng &bull; Builds 1 &amp; 2 Combined &bull; React.js + Vite + Tailwind CSS
       </footer>
     </div>
   );

@@ -1,20 +1,13 @@
-/**
- * Build 1 — Terminal Domain Core Demonstration
- * Run with: npm run demo
- */
-
 import { EventCatalog, formatMoney } from '../src/domain/inventory.js';
 import { createId, createBookingReference } from '../src/domain/ids.js';
+import { searchAndSortEvents } from '../src/domain/search.js';
 
 const catalog = new EventCatalog({
   idGenerator: createId,
   refGenerator: createBookingReference,
 });
 
-console.log('=== EventPulse.ng — Build 1 Domain Core Demo ===\n');
-
-// 1. Create event with limited 3-seat VIP tier (₦15,000.00 = 1,500,000 kobo)
-const event = catalog.createEvent({
+const e1 = catalog.createEvent({
   title: 'Lagos Waterfront Jazz & Tech Mixer',
   city: 'Lagos',
   venue: 'Victoria Island Harbour Deck',
@@ -22,81 +15,77 @@ const event = catalog.createEvent({
   tiers: [{ name: 'VIP Front Row', priceCents: 1500000, capacity: 3 }],
 });
 
-const [vipTier] = Array.from(event.tiers.values());
-console.log(`Created Event: "${event.title}"`);
-console.log(
-  `Tier: ${vipTier.name} | Price: ${formatMoney(vipTier.priceCents)} | Capacity: ${vipTier.capacity}\n`
-);
+const e2 = catalog.createEvent({
+  title: 'Awka Innovation & SME Bootcamp',
+  city: 'Awka',
+  venue: 'Prof. Kenneth Dike E-Library Auditorium',
+  startsAt: '2026-12-06T11:00:00Z',
+  tiers: [{ name: 'Bootcamp', priceCents: 180000, capacity: 40 }],
+});
 
-// 2. Ada books 2 of 3 seats
+const e3 = catalog.createEvent({
+  title: 'Abuja Policy & Fintech Forum',
+  city: 'Abuja',
+  venue: 'Transcorp Hilton Congress Hall',
+  startsAt: '2026-12-12T09:00:00Z',
+  tiers: [{ name: 'Standard Pass', priceCents: 750000, capacity: 25 }],
+});
+
+console.log('=== EventPulse.ng — Combined Build 1 + Build 2 Demo ===\n');
+
+const sorted = searchAndSortEvents(catalog.listEvents(), { onlyAvailable: true }, 'priceAsc');
+console.log('Available events sorted by price (Merge Sort):');
+for (const ev of sorted) {
+  const [firstTier] = Array.from(ev.tiers.values());
+  console.log(` - ${ev.title} (${ev.city}) -> ${formatMoney(firstTier.priceCents)}`);
+}
+
+const [vipTier] = Array.from(e1.tiers.values());
 const adaBooking = catalog.bookTickets({
-  eventId: event.id,
+  eventId: e1.id,
   tierId: vipTier.id,
   attendeeName: 'Ada Okafor',
   attendeeEmail: 'ada@example.ng',
   quantity: 2,
 });
-console.log(
-  `[1] Ada booked ${adaBooking.quantity} seats -> Ref: ${adaBooking.reference} | Total: ${formatMoney(
-    adaBooking.totalCents
-  )} | Seats left: ${vipTier.seatsRemaining}`
-);
+console.log(`\nAda booked 2/3 VIP seats -> Ref: ${adaBooking.reference}, Seats left: ${vipTier.seatsRemaining}`);
 
-// 3. Bayo tries to book 2 seats when only 1 is left -> SOLD_OUT error
 try {
   catalog.bookTickets({
-    eventId: event.id,
+    eventId: e1.id,
     tierId: vipTier.id,
     attendeeName: 'Bayo Adeyemi',
     attendeeEmail: 'bayo@example.ng',
     quantity: 2,
   });
 } catch (err) {
-  console.log(`[2] Bayo refused (${err.code}): ${err.message}`);
+  console.log(`Bayo refused (${err.code}): ${err.message}`);
 }
 
-// 4. Chinedu books the last 1 seat -> Event sells out
-const chineduBooking = catalog.bookTickets({
-  eventId: event.id,
+catalog.bookTickets({
+  eventId: e1.id,
   tierId: vipTier.id,
   attendeeName: 'Chinedu Eze',
   attendeeEmail: 'chinedu@example.ng',
   quantity: 1,
 });
-console.log(
-  `[3] Chinedu booked ${chineduBooking.quantity} seat -> Ref: ${chineduBooking.reference} | Seats left: ${vipTier.seatsRemaining} (Sold Out: ${vipTier.isSoldOut})`
-);
 
-// 5. Two people join the FIFO waitlist
-const w1 = catalog.joinWaitlist({
-  eventId: event.id,
+catalog.joinWaitlist({
+  eventId: e1.id,
   tierId: vipTier.id,
   attendeeName: 'Bayo Adeyemi',
   attendeeEmail: 'bayo@example.ng',
   desiredQuantity: 2,
 });
-const w2 = catalog.joinWaitlist({
-  eventId: event.id,
+catalog.joinWaitlist({
+  eventId: e1.id,
   tierId: vipTier.id,
   attendeeName: 'Zainab Bello',
   attendeeEmail: 'zainab@example.ng',
   desiredQuantity: 1,
 });
-console.log(
-  `[4] Waitlist joined -> #${w1.position}: ${w1.entry.attendeeName}, #${w2.position}: ${w2.entry.attendeeName}`
-);
 
-// 6. Fast O(1) Map lookup by booking reference
-const lookedUp = catalog.findBookingByReference(adaBooking.reference);
+const cancelled = catalog.cancelBooking(adaBooking.reference);
 console.log(
-  `[5] Lookup by reference (${lookedUp.reference}) -> Attendee: ${lookedUp.attendeeName}, Status: ${lookedUp.status}`
-);
-
-// 7. Ada cancels her booking -> seats free up and FIFO waitlist shows who is next
-const cancelResult = catalog.cancelBooking(adaBooking.reference);
-console.log(
-  `[6] Ada cancelled (${cancelResult.booking.reference}) -> Seats left now: ${cancelResult.seatsRemaining}`
-);
-console.log(
-  `[7] Next person in FIFO waitlist: ${cancelResult.nextInWaitlist.attendeeName} (${cancelResult.nextInWaitlist.attendeeEmail}) wanting ${cancelResult.nextInWaitlist.desiredQuantity} seat(s)`
+  `Ada cancelled -> Seats left: ${cancelled.seatsRemaining} | Next in FIFO waitlist: ${cancelled.nextInWaitlist.attendeeName}`
 );

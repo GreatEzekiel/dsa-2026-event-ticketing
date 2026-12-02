@@ -1,8 +1,3 @@
-/**
- * Build 1 — Entity IDs and Human-Readable Booking References
- * Uses Node/Browser Web Crypto compatible randomness without external packages.
- */
-
 import { randomBytes } from 'node:crypto';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

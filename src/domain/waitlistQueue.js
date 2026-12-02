@@ -1,8 +1,3 @@
-/**
- * Build 1 — First-In-First-Out (FIFO) Waitlist Queue
- * Implemented from scratch using a singly linked list so enqueue and dequeue run in O(1) time.
- */
-
 class WaitlistNode {
   constructor(entry) {
     this.entry = entry;
@@ -25,9 +20,6 @@ export class WaitlistQueue {
     return this._size === 0;
   }
 
-  /**
-   * Add an attendee request to the back of the queue in O(1) time.
-   */
   enqueue(entry) {
     const node = new WaitlistNode(entry);
     if (!this.tail) {
@@ -41,9 +33,6 @@ export class WaitlistQueue {
     return entry;
   }
 
-  /**
-   * Remove and return the longest-waiting attendee from the front in O(1) time.
-   */
   dequeue() {
     if (!this.head) {
       return null;
@@ -57,16 +46,10 @@ export class WaitlistQueue {
     return removed;
   }
 
-  /**
-   * Inspect who is next in line without removing them (O(1) time).
-   */
   peek() {
     return this.head ? this.head.entry : null;
   }
 
-  /**
-   * Check whether an email/attendee is already queued.
-   */
   hasAttendee(attendeeEmail) {
     let curr = this.head;
     while (curr) {
@@ -78,9 +61,6 @@ export class WaitlistQueue {
     return false;
   }
 
-  /**
-   * Return an ordered array snapshot for display/inspection.
-   */
   toArray() {
     const items = [];
     let curr = this.head;

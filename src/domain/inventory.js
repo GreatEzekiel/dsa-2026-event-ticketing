@@ -1,9 +1,3 @@
-/**
- * Build 1 — Events, Ticket Tiers, Capacity Enforcement & O(1) Map Lookup
- * Rule: All monetary values are stored as whole integers in the smallest currency unit
- * (e.g., kobo or cents) — never floating-point decimals.
- */
-
 import { DomainError, ErrorCodes } from './errors.js';
 import { WaitlistQueue } from './waitlistQueue.js';
 
@@ -22,13 +16,6 @@ export function formatMoney(amountInSmallestUnit, currencySymbol = '₦') {
 }
 
 export class TicketTier {
-  /**
-   * @param {object} params
-   * @param {string} params.id
-   * @param {string} params.name
-   * @param {number} params.priceCents - Whole integer in kobo/cents
-   * @param {number} params.capacity - Total seats allocated to this tier
-   */
   constructor({ id, name, priceCents, capacity }) {
     if (!Number.isInteger(priceCents) || priceCents < 0) {
       throw new DomainError(
@@ -91,6 +78,10 @@ export class EventCatalog {
     return event;
   }
 
+  listEvents() {
+    return Array.from(this.events.values());
+  }
+
   getEvent(eventId) {
     const event = this.events.get(eventId);
     if (!event) {
@@ -108,9 +99,6 @@ export class EventCatalog {
     return tier;
   }
 
-  /**
-   * Reserve seats on a tier. Enforces strict capacity rules and stores booking in Map for O(1) lookup.
-   */
   bookTickets({ eventId, tierId, attendeeName, attendeeEmail, quantity }) {
     if (!Number.isInteger(quantity) || quantity <= 0) {
       throw new DomainError(
@@ -160,9 +148,6 @@ export class EventCatalog {
     return booking;
   }
 
-  /**
-   * O(1) lookup by booking reference via Map.get
-   */
   findBookingByReference(reference) {
     const booking = this.bookingsByRef.get(reference);
     if (!booking) {
@@ -175,9 +160,6 @@ export class EventCatalog {
     return booking;
   }
 
-  /**
-   * Join FIFO waitlist when desired quantity exceeds available seats.
-   */
   joinWaitlist({ eventId, tierId, attendeeName, attendeeEmail, desiredQuantity = 1 }) {
     if (!Number.isInteger(desiredQuantity) || desiredQuantity <= 0) {
       throw new DomainError(ErrorCodes.INVALID_QTY, 'Desired quantity must be at least 1.');
@@ -209,9 +191,6 @@ export class EventCatalog {
     };
   }
 
-  /**
-   * Cancel a confirmed booking, restore seats to the tier, and inspect who is next in the FIFO waitlist.
-   */
   cancelBooking(reference) {
     const booking = this.findBookingByReference(reference);
 

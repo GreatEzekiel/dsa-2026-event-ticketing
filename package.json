@@ -1,8 +1,8 @@
 {
-  "name": "eventpulse-build-1",
+  "name": "eventpulse-builds-1-2",
   "private": true,
-  "version": "1.0.0",
-  "description": "Build 1: Domain Core (Capacity, FIFO Waitlist, Map O(1) Lookup, Whole-Cents) + React.js + Vite + Tailwind Scaffold",
+  "version": "2.1.0",
+  "description": "EventPulse.ng Combined Build 1 + Build 2: Domain Core (Capacity, FIFO Waitlist, Map O(1) Lookup, Whole-Cents) + Pure Search & Stable Merge Sort + node:test Suite + React.js + Vite + Tailwind CSS v4",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "demo": "node scripts/demo.js",
     "benchmark": "node scripts/benchmark-lookup.js",
-    "test": "node --test test/build1.test.js"
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "react": "^19.0.0",
