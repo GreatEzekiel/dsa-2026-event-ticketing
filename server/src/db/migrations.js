@@ -80,6 +80,13 @@ const MIGRATIONS = Object.freeze([
       ALTER TABLE waitlist_entries ADD COLUMN cancelled_at TEXT;
     `,
   },
+  {
+    version: 4,
+    name: 'add_expired_at_to_bookings',
+    sql: `
+      ALTER TABLE bookings ADD COLUMN expired_at TEXT;
+    `,
+  },
 ]);
 
 export function runMigrations(db) {

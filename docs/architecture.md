@@ -1,6 +1,6 @@
 # EventPulse.ng Architecture (`docs/architecture.md`)
 
-## Layered Architecture (Builds 1–7)
+## Layered Architecture (Builds 1–8)
 ```text
 ┌────────────────────────────────────────────────────────────────┐
 │            React + Vite + Tailwind CSS v4 UI (src/)            │

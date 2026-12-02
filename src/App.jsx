@@ -290,6 +290,60 @@ export default function App() {
     }
   };
 
+  const handleExpirePending = async (olderThanMinutes = 15) => {
+    try {
+      if (sqliteMode) {
+        const result = await apiClient.expirePendingBookings(olderThanMinutes);
+        await syncFromSqliteApi();
+        setFeedback({
+          type: 'success',
+          text: `Expired ${result.expiredCount} stale hold(s); restored ${result.seatsRestored} seat(s).`,
+        });
+      } else {
+        setFeedback({
+          type: 'success',
+          text: 'Browser Sandbox: stale hold expiration requires SQLite mode.',
+        });
+      }
+    } catch (err) {
+      setFeedback({ type: 'error', text: `[${err.code || 'ERROR'}] ${err.message}` });
+    }
+  };
+
+  const handleUpdateTicketTier = async (eventId, tierId, payload) => {
+    try {
+      if (sqliteMode) {
+        const updatedEvent = await apiClient.updateTicketTier(eventId, tierId, payload);
+        await syncFromSqliteApi(eventId);
+        setFeedback({
+          type: 'success',
+          text: `Updated tier ${updatedEvent.tiers.find((tier) => tier.id === tierId)?.name || tierId}.`,
+        });
+      } else {
+        const event = localCatalogRef.current.getEvent(eventId);
+        const tier = localCatalogRef.current.getTier(eventId, tierId);
+        const soldSeats = tier.capacity - tier.seatsRemaining;
+        if (payload.capacity !== undefined) {
+          const nextCapacity = Number(payload.capacity);
+          if (!Number.isInteger(nextCapacity) || nextCapacity < soldSeats) {
+            throw new Error(`Capacity cannot be below ${soldSeats} already-sold seat(s).`);
+          }
+          tier.capacity = nextCapacity;
+          tier.seatsRemaining = nextCapacity - soldSeats;
+        }
+        if (payload.priceCents !== undefined) tier.priceCents = Number(payload.priceCents);
+        if (payload.name !== undefined) tier.name = String(payload.name).trim();
+        setRevision((r) => r + 1);
+        setFeedback({
+          type: 'success',
+          text: `Updated tier ${tier.name} for ${event.title}.`,
+        });
+      }
+    } catch (err) {
+      setFeedback({ type: 'error', text: `[${err.code || 'ERROR'}] ${err.message}` });
+    }
+  };
+
   const handleJoinWaitlist = async (payload) => {
     try {
       if (sqliteMode) {
@@ -446,6 +500,9 @@ export default function App() {
             onCreateEvent={handleCreateEvent}
             onFilteredCountChange={setFilteredCount}
             onRefundBooking={handleRefundBooking}
+            onExpirePending={handleExpirePending}
+            onExportBookingsCsv={(options) => apiClient.exportBookingsCsv(options)}
+            onExportSummaryCsv={() => apiClient.exportSummaryCsv()}
           />
         )}
 
@@ -468,6 +525,8 @@ export default function App() {
             onPromoteNext={handlePromoteNext}
             onRefundBooking={handleRefundBooking}
             onCancelWaitlistEntry={handleCancelWaitlistEntry}
+            onExpirePending={handleExpirePending}
+            onUpdateTicketTier={handleUpdateTicketTier}
             feedback={feedback}
           />
         )}
@@ -478,7 +537,7 @@ export default function App() {
       </main>
 
       <footer className="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-500">
-        EventPulse.ng &bull; Builds 1–7 Combined &bull; SQLite + React.js + Vite + Tailwind CSS v4
+        EventPulse.ng &bull; Builds 1–8 Combined &bull; SQLite + React.js + Vite + Tailwind CSS v4
       </footer>
     </div>
   );

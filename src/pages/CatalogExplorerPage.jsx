@@ -14,6 +14,9 @@ export default function CatalogExplorerPage({
   bookings = [],
   summary = null,
   onRefundBooking,
+  onExpirePending,
+  onExportBookingsCsv,
+  onExportSummaryCsv,
 }) {
   const [query, setQuery] = useState('');
   const [city, setCity] = useState('ALL');
@@ -138,6 +141,35 @@ export default function CatalogExplorerPage({
     setShowCreateForm(false);
   };
 
+  const downloadCsv = (csv, filename) => {
+    const blob = new Blob([`\uFEFF${csv}`], {
+      type: 'text/csv;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleBookingExport = async () => {
+    if (typeof onExportBookingsCsv !== 'function') return;
+    const csv = await onExportBookingsCsv({
+      q: bookingQuery,
+      status: bookingStatus,
+    });
+    downloadCsv(csv, 'eventpulse-bookings.csv');
+  };
+
+  const handleSummaryExport = async () => {
+    if (typeof onExportSummaryCsv !== 'function') return;
+    const csv = await onExportSummaryCsv();
+    downloadCsv(csv, 'eventpulse-summary.csv');
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -233,6 +265,27 @@ export default function CatalogExplorerPage({
         ))}
       </section>
 
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        {typeof onExpirePending === 'function' && (
+          <button
+            type="button"
+            onClick={() => onExpirePending(15)}
+            className="rounded-lg bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-500 cursor-pointer"
+          >
+            Expire Stale Holds
+          </button>
+        )}
+        {typeof onExportSummaryCsv === 'function' && (
+          <button
+            type="button"
+            onClick={handleSummaryExport}
+            className="rounded-lg border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 cursor-pointer"
+          >
+            Export Summary CSV
+          </button>
+        )}
+      </div>
+
       <FilterBar
         query={query}
         onQueryChange={setQuery}
@@ -268,6 +321,15 @@ export default function CatalogExplorerPage({
                 <option key={status} value={status}>{status}</option>
               ))}
             </select>
+            {typeof onExportBookingsCsv === 'function' && (
+              <button
+                type="button"
+                onClick={handleBookingExport}
+                className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 cursor-pointer"
+              >
+                Export Bookings CSV
+              </button>
+            )}
           </div>
         </div>
         {displayedBookings.length === 0 ? (

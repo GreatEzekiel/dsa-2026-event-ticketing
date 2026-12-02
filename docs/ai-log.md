@@ -33,3 +33,7 @@
 ## Build 7 — Refunds, Booking Search & Organizer Summary
 - **Prompt Asked:** Add refund persistence and `CANCELLED` → `REFUNDED` guards, booking keyword/status search, waitlist cancellation with FIFO position recalculation, summary metrics, REST routes, React controls, and tests.
 - **What Came Back:** Migration v3, refund and summary repository/service methods, waitlist cancellation support, new API client/routes, catalog refund/search/summary UI, sandbox refund/leave controls, and `test/build7.test.js`.
+
+## Build 8 — Pending Hold Expiration, Tier Updates & CSV Export
+- **Prompt Asked:** Add migration v4, stale pending-hold expiration with atomic seat restoration, safe tier price/capacity updates, CSV exports, REST routes, React controls, and tests.
+- **What Came Back:** Migration v4, atomic expiration/tier repository operations, service CSV serializers, export routes/API client methods, organizer UI controls, and `test/build8.test.js`.

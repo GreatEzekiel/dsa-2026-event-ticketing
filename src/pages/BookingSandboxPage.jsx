@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { formatMoney } from '../domain/inventory.js';
 import { BookingStates } from '../domain/bookingStateMachine.js';
 import StatusBadge from '../components/StatusBadge.jsx';
@@ -18,6 +18,8 @@ export default function BookingSandboxPage({
   onPromoteNext,
   onRefundBooking,
   onCancelWaitlistEntry,
+  onExpirePending,
+  onUpdateTicketTier,
   feedback,
 }) {
   const event = events.find((e) => e.id === selectedEventId) || events[0];
@@ -31,6 +33,10 @@ export default function BookingSandboxPage({
   const [attendeeName, setAttendeeName] = useState('Ada Okafor');
   const [attendeeEmail, setAttendeeEmail] = useState('ada@example.ng');
   const [quantity, setQuantity] = useState(1);
+  const [holdWindowMinutes, setHoldWindowMinutes] = useState(15);
+  const [tierName, setTierName] = useState('');
+  const [tierPriceNaira, setTierPriceNaira] = useState('');
+  const [tierCapacity, setTierCapacity] = useState('');
 
   if (!event) {
     return (
@@ -41,6 +47,18 @@ export default function BookingSandboxPage({
   }
 
   const activeTier = tiers.find((t) => t.id === selectedTierId) || tiers[0];
+
+  useEffect(() => {
+    if (activeTier) {
+      setTierName(activeTier.name || '');
+      setTierPriceNaira(
+        Number.isInteger(activeTier.priceCents)
+          ? (activeTier.priceCents / 100).toString()
+          : ''
+      );
+      setTierCapacity(String(activeTier.capacity || ''));
+    }
+  }, [activeTier?.id, activeTier?.name, activeTier?.priceCents, activeTier?.capacity]);
 
   const handleBookSubmit = async (e) => {
     e.preventDefault();
@@ -88,6 +106,25 @@ export default function BookingSandboxPage({
           <p className="font-semibold text-slate-900">{event.venue}</p>
           <p>Book, pay, check in CONFIRMED guests, release seats &amp; promote FIFO waitlist.</p>
         </div>
+        {typeof onExpirePending === 'function' && (
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min="0"
+              value={holdWindowMinutes}
+              onChange={(e) => setHoldWindowMinutes(e.target.value)}
+              className="w-20 rounded-lg border border-slate-300 px-2 py-1.5 text-xs"
+              aria-label="Hold window minutes"
+            />
+            <button
+              type="button"
+              onClick={() => onExpirePending(Number(holdWindowMinutes))}
+              className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-500 cursor-pointer"
+            >
+              Expire Stale Holds
+            </button>
+          </div>
+        )}
       </div>
 
       {feedback && (
@@ -115,6 +152,55 @@ export default function BookingSandboxPage({
           </div>
         ))}
       </div>
+
+      {typeof onUpdateTicketTier === 'function' && activeTier && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            onUpdateTicketTier(event.id, activeTier.id, {
+              name: tierName.trim(),
+              priceCents: Math.round(Number(tierPriceNaira || 0) * 100),
+              capacity: Number(tierCapacity),
+            });
+          }}
+          className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+        >
+          <h3 className="mb-3 font-bold text-slate-900">Edit Ticket Tier — {activeTier.name}</h3>
+          <div className="flex flex-wrap gap-3">
+            <input
+              type="text"
+              required
+              value={tierName}
+              onChange={(e) => setTierName(e.target.value)}
+              className="min-w-48 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              placeholder="Tier name"
+            />
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={tierPriceNaira}
+              onChange={(e) => setTierPriceNaira(e.target.value)}
+              className="w-36 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              placeholder="Price (₦)"
+            />
+            <input
+              type="number"
+              min="1"
+              value={tierCapacity}
+              onChange={(e) => setTierCapacity(e.target.value)}
+              className="w-36 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              placeholder="Capacity"
+            />
+            <button
+              type="submit"
+              className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 cursor-pointer"
+            >
+              Update Tier
+            </button>
+          </div>
+        </form>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <form onSubmit={handleBookSubmit} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">

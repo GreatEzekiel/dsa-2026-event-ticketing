@@ -1,4 +1,4 @@
-# EventPulse.ng — Combined Builds 1–7
+# EventPulse.ng — Combined Builds 1–8
 
 This project combines **Builds 1 through 6** into a full-stack event ticketing system backed by **SQLite** and styled with **React.js + Vite + Tailwind CSS v4**:
 
@@ -9,13 +9,14 @@ This project combines **Builds 1 through 6** into a full-stack event ticketing s
 - **Build 5:** Real **SQLite** persistence (`node:sqlite` `DatabaseSync`), versioned schema migrations, `SqliteEventRepository` and `SqliteBookingRepository`, and atomic `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK` seat reservation & cancellation transactions.
 - **Build 6:** Persistent **SQLite FIFO waitlist** (`joinWaitlist`, `listWaitlist`, `promoteNextFromWaitlist`), **attendee check-in** (`CONFIRMED` → `CHECKED_IN` via `POST /api/bookings/:reference/checkin`), and **seat release / waitlist promotion** (`POST /api/events/:id/tiers/:tierId/release` & `POST /api/events/:id/tiers/:tierId/waitlist/promote`), plus React UI controls and `test/build6.test.js`.
 - **Build 7:** Refund workflows (`CANCELLED` → `REFUNDED`), booking keyword/status search, waitlist entry cancellation, and whole-integer summary metrics.
+- **Build 8:** Pending hold expiration, safe tier price/capacity updates, and UTF-8 CSV exports for bookings and summary metrics.
 
 ## Prerequisites
 - **Node.js v22.13.0 or higher** (`node --version`)
 
 ## Quick Start
 
-### 1. Run Terminal Demo, Lookup Benchmark & All Automated Tests (Builds 1–7)
+### 1. Run Terminal Demo, Lookup Benchmark & All Automated Tests (Builds 1–8)
 ```bash
 npm run demo
 npm run benchmark

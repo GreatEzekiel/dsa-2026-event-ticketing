@@ -49,6 +49,15 @@ export function readJsonBody(req) {
   });
 }
 
+export function sendCsv(res, statusCode, csv, filename = 'eventpulse.csv') {
+  res.writeHead(statusCode, {
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="${filename}"`,
+    'Access-Control-Allow-Origin': '*',
+  });
+  res.end(csv);
+}
+
 export async function handleApiRequest({ req, res, pathname, searchParams, service, sendJson }) {
   try {
     // GET /api/events
@@ -70,6 +79,29 @@ export async function handleApiRequest({ req, res, pathname, searchParams, servi
       const body = await readJsonBody(req);
       const event = await service.createEvent(body);
       sendJson(res, 201, { event });
+      return true;
+    }
+
+    // POST /api/bookings/expire-stale
+    if (req.method === 'POST' && pathname === '/api/bookings/expire-stale') {
+      const body = await readJsonBody(req);
+      const result = await service.expirePendingBookings({
+        olderThanMinutes: body.olderThanMinutes ?? 15,
+      });
+      sendJson(res, 200, result);
+      return true;
+    }
+
+    // PATCH /api/events/:id/tiers/:tierId
+    const updateTierMatch = pathname.match(/^\/api\/events\/([^/]+)\/tiers\/([^/]+)$/);
+    if (req.method === 'PATCH' && updateTierMatch) {
+      const body = await readJsonBody(req);
+      const event = await service.updateTicketTier(
+        updateTierMatch[1],
+        updateTierMatch[2],
+        body
+      );
+      sendJson(res, 200, { event });
       return true;
     }
 
@@ -146,6 +178,15 @@ export async function handleApiRequest({ req, res, pathname, searchParams, servi
     }
 
     // GET /api/bookings
+    if (req.method === 'GET' && pathname === '/api/bookings/export') {
+      const csv = await service.exportBookingsCsv({
+        q: searchParams.get('q') || '',
+        status: searchParams.get('status') || 'ALL',
+      });
+      sendCsv(res, 200, csv, 'eventpulse-bookings.csv');
+      return true;
+    }
+
     if (req.method === 'GET' && pathname === '/api/bookings') {
       const bookings = await service.searchBookings({
         q: searchParams.get('q') || '',
@@ -156,6 +197,12 @@ export async function handleApiRequest({ req, res, pathname, searchParams, servi
     }
 
     // GET /api/summary
+    if (req.method === 'GET' && pathname === '/api/summary/export') {
+      const csv = await service.exportSummaryCsv();
+      sendCsv(res, 200, csv, 'eventpulse-summary.csv');
+      return true;
+    }
+
     if (req.method === 'GET' && pathname === '/api/summary') {
       const summary = await service.getSummary();
       sendJson(res, 200, { summary });

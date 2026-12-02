@@ -1,4 +1,4 @@
-# Combined Builds 1–7 Milestones
+# Combined Builds 1–8 Milestones
 
 ## Build 1: Domain Core (`build-1`)
 - [x] `src/domain/errors.js`, `src/domain/ids.js`, `src/domain/browserIds.js`, `src/domain/waitlistQueue.js`, `src/domain/inventory.js`
@@ -29,3 +29,9 @@
 - [x] Cancellation-to-refund transitions, booking search/filtering, waitlist cancellation, and summary metrics.
 - [x] REST routes for refunds, booking search, waitlist cancellation, and summary.
 - [x] React refund/search/leave controls and summary metric cards + `test/build7.test.js`.
+
+## Build 8: Pending Hold Expiration, Tier Updates & CSV Export (`build-8`)
+- [x] Migration v4 adds `expired_at` to bookings.
+- [x] Atomic stale pending-hold expiration and tier capacity/price updates.
+- [x] RFC-4180 booking and summary CSV exports.
+- [x] React expire, tier edit, and export controls + `test/build8.test.js`.

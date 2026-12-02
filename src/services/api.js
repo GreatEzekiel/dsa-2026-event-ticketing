@@ -60,6 +60,44 @@ export function createApiClient(baseUrl = DEFAULT_BASE_URL) {
       return data.summary;
     },
 
+    async expirePendingBookings(olderThanMinutes = 15) {
+      const res = await fetch(`${root}/api/bookings/expire-stale`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ olderThanMinutes }),
+      });
+      return parseResponse(res);
+    },
+
+    async updateTicketTier(eventId, tierId, payload) {
+      const res = await fetch(
+        `${root}/api/events/${encodeURIComponent(eventId)}/tiers/${encodeURIComponent(tierId)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }
+      );
+      const data = await parseResponse(res);
+      return data.event;
+    },
+
+    async exportBookingsCsv({ q = '', status = 'ALL' } = {}) {
+      const params = new URLSearchParams();
+      if (q) params.set('q', q);
+      if (status && status !== 'ALL') params.set('status', status);
+      const qs = params.toString();
+      const res = await fetch(`${root}/api/bookings/export${qs ? `?${qs}` : ''}`);
+      if (!res.ok) throw new Error(`CSV export failed (${res.status})`);
+      return res.text();
+    },
+
+    async exportSummaryCsv() {
+      const res = await fetch(`${root}/api/summary/export`);
+      if (!res.ok) throw new Error(`CSV export failed (${res.status})`);
+      return res.text();
+    },
+
     async createEvent(payload) {
       const res = await fetch(`${root}/api/events`, {
         method: 'POST',

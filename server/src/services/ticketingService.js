@@ -8,6 +8,21 @@ import { BookingStates, transitionBookingState } from '../../../src/domain/booki
 import { searchAndSortEvents } from '../../../src/domain/search.js';
 import { serializeEvent } from '../repos/inMemoryRepositories.js';
 
+function escapeCsvValue(value) {
+  const text = value === null || value === undefined ? '' : String(value);
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+export function serializeCsv(rows) {
+  return rows.map((row) => row.map(escapeCsvValue).join(',')).join('\r\n') + '\r\n';
+}
+
+export function formatNairaForCsv(cents) {
+  const whole = Number(cents);
+  if (!Number.isInteger(whole)) return '₦0.00';
+  return `₦${(whole / 100).toFixed(2)}`;
+}
+
 export class TicketingService {
   constructor({
     eventRepo,
@@ -220,6 +235,127 @@ export class TicketingService {
     });
   }
 
+  async expirePendingBookings({ olderThanMinutes = 15 } = {}) {
+    const minutes = Number(olderThanMinutes);
+    if (!Number.isInteger(minutes) || minutes < 0) {
+      throw new DomainError(
+        ErrorCodes.VALIDATION_ERROR,
+        'Hold expiration minutes must be a non-negative whole integer.'
+      );
+    }
+    const now = this.clock();
+    const cutoff = new Date(now.getTime() - minutes * 60_000).toISOString();
+    const nowIso = now.toISOString();
+
+    if (
+      typeof this.bookingRepo.expirePendingBookingsTransactional === 'function'
+    ) {
+      return this.bookingRepo.expirePendingBookingsTransactional({
+        cutoffIso: cutoff,
+        nowIso,
+      });
+    }
+
+    const bookings = await this.bookingRepo.listAll();
+    const expiredBookings = [];
+    let seatsRestored = 0;
+    for (const booking of bookings) {
+      if (
+        booking.status === BookingStates.PENDING &&
+        new Date(booking.createdAt).getTime() <= new Date(cutoff).getTime()
+      ) {
+        transitionBookingState(booking, BookingStates.EXPIRED, nowIso);
+        const event = await this.eventRepo.findById(booking.eventId);
+        const tier = event.tiers.get(booking.tierId);
+        if (tier) {
+          const restored = Math.min(
+            booking.quantity,
+            Math.max(0, tier.capacity - tier.seatsRemaining)
+          );
+          if (restored > 0) {
+            tier.seatsRemaining = Math.min(
+              tier.capacity,
+              tier.seatsRemaining + restored
+            );
+            seatsRestored += restored;
+          }
+          await this.eventRepo.save(event);
+        }
+        expiredBookings.push(await this.bookingRepo.save(booking));
+      }
+    }
+    return {
+      expiredCount: expiredBookings.length,
+      expiredBookings,
+      seatsRestored,
+    };
+  }
+
+  async updateTicketTier(eventId, tierId, { name, priceCents, capacity } = {}) {
+    if (
+      typeof this.eventRepo.updateTicketTierTransactional === 'function'
+    ) {
+      return this.eventRepo.updateTicketTierTransactional(
+        eventId,
+        tierId,
+        { name, priceCents, capacity }
+      );
+    }
+
+    const event = await this.eventRepo.findById(eventId);
+    const tier = event.tiers.get(tierId);
+    if (!tier) {
+      throw new DomainError(
+        ErrorCodes.NOT_FOUND,
+        `Ticket tier not found: ${tierId}`,
+        { eventId, tierId }
+      );
+    }
+
+    const oldCapacity = Number(tier.capacity);
+    const oldRemaining = Number(tier.seatsRemaining);
+    const soldSeats = oldCapacity - oldRemaining;
+    const newCapacity =
+      capacity === undefined ? oldCapacity : Number(capacity);
+    if (!Number.isInteger(newCapacity) || newCapacity <= 0) {
+      throw new DomainError(
+        ErrorCodes.VALIDATION_ERROR,
+        'Ticket tier capacity must be a positive whole integer.'
+      );
+    }
+    if (newCapacity < soldSeats) {
+      throw new DomainError(
+        ErrorCodes.VALIDATION_ERROR,
+        `Capacity cannot be below ${soldSeats} already-sold seat(s).`,
+        { soldSeats, capacity: newCapacity }
+      );
+    }
+
+    const newPrice =
+      priceCents === undefined ? Number(tier.priceCents) : Number(priceCents);
+    if (!Number.isInteger(newPrice) || newPrice < 0) {
+      throw new DomainError(
+        ErrorCodes.VALIDATION_ERROR,
+        'Ticket tier price must be a whole-integer kobo/cents value of zero or more.'
+      );
+    }
+
+    const newName =
+      name === undefined ? tier.name : String(name).trim();
+    if (!newName) {
+      throw new DomainError(
+        ErrorCodes.VALIDATION_ERROR,
+        'Ticket tier name cannot be empty.'
+      );
+    }
+
+    tier.name = newName;
+    tier.priceCents = newPrice;
+    tier.capacity = newCapacity;
+    tier.seatsRemaining = newCapacity - soldSeats;
+    return serializeEvent(await this.eventRepo.save(event));
+  }
+
   async payBookingMock(reference, { method = 'MOCK_CARD', cardLast4 = '4242' } = {}) {
     const booking = await this.bookingRepo.findByReference(reference);
     if (booking.status !== BookingStates.PENDING) {
@@ -424,6 +560,66 @@ export class TicketingService {
       refGenerator: this.refGenerator,
       nowIso: this.clock().toISOString(),
     });
+  }
+
+  async exportBookingsCsv({ q = '', status = 'ALL' } = {}) {
+    const bookings = await this.searchBookings({ q, status });
+    const rows = [
+      [
+        'Reference',
+        'Attendee Name',
+        'Attendee Email',
+        'Event',
+        'Tier',
+        'Quantity',
+        'Unit Price Cents',
+        'Unit Price Naira',
+        'Total Cents',
+        'Total Naira',
+        'Status',
+        'Created At',
+        'Updated At',
+        'Expired At',
+      ],
+      ...bookings.map((booking) => [
+        booking.reference,
+        booking.attendeeName,
+        booking.attendeeEmail,
+        booking.eventTitle,
+        booking.tierName,
+        booking.quantity,
+        booking.unitPriceCents,
+        formatNairaForCsv(booking.unitPriceCents),
+        booking.totalCents,
+        formatNairaForCsv(booking.totalCents),
+        booking.status,
+        booking.createdAt,
+        booking.updatedAt,
+        booking.expiredAt || '',
+      ]),
+    ];
+    return serializeCsv(rows);
+  }
+
+  async exportSummaryCsv() {
+    const summary = await this.getSummary();
+    const rows = [
+      [
+        'Metric',
+        'Kobo/Cents',
+        'Formatted Naira',
+      ],
+      ['Gross Paid', summary.grossPaidCents, formatNairaForCsv(summary.grossPaidCents)],
+      ['Refunded', summary.refundedCents, formatNairaForCsv(summary.refundedCents)],
+      ['Net Retained', summary.netRetainedCents, formatNairaForCsv(summary.netRetainedCents)],
+      ['Total Capacity', summary.totalCapacity, ''],
+      ['Total Seats Remaining', summary.totalSeatsRemaining, ''],
+      ['Total Waitlist Waiting', summary.totalWaitlistWaiting, ''],
+      ['Checked In Bookings', summary.checkedInBookingsCount, ''],
+      ['Bookings Count', summary.bookingsCount, ''],
+      ['Events Count', summary.eventsCount, ''],
+    ];
+    return serializeCsv(rows);
   }
 
   async getSummary() {

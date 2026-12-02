@@ -5,7 +5,11 @@
  */
 
 import { DomainError, ErrorCodes } from '../../../src/domain/errors.js';
-import { BookingStates } from '../../../src/domain/bookingStateMachine.js';
+import {
+  BookingStates,
+  transitionBookingState,
+} from '../../../src/domain/bookingStateMachine.js';
+import { serializeEvent } from './inMemoryRepositories.js';
 
 function hydrateEventRows(db, eventRows) {
   if (eventRows.length === 0) return [];
@@ -73,6 +77,7 @@ function hydrateBookingRow(row) {
     checkedInAt: row.checked_in_at || undefined,
     refundedAt: row.refunded_at || undefined,
     refund: row.refund_json ? JSON.parse(row.refund_json) : null,
+    expiredAt: row.expired_at || undefined,
   };
 }
 
@@ -180,6 +185,86 @@ export class SqliteEventRepository {
       .all();
     return hydrateEventRows(this.db, rows);
   }
+
+  async updateTicketTierTransactional(eventId, tierId, { name, priceCents, capacity }) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const eventRow = this.db
+        .prepare('SELECT id, title, city, venue, starts_at, published, created_at FROM events WHERE id = ?')
+        .get(eventId);
+      if (!eventRow) {
+        throw new DomainError(ErrorCodes.NOT_FOUND, `Event not found: ${eventId}`, { eventId });
+      }
+      const tierRow = this.db
+        .prepare(
+          'SELECT id, name, price_cents, capacity, seats_remaining FROM ticket_tiers WHERE id = ? AND event_id = ?'
+        )
+        .get(tierId, eventId);
+      if (!tierRow) {
+        throw new DomainError(
+          ErrorCodes.NOT_FOUND,
+          `Ticket tier not found: ${tierId}`,
+          { eventId, tierId }
+        );
+      }
+
+      const oldCapacity = Number(tierRow.capacity);
+      const oldSeatsRemaining = Number(tierRow.seats_remaining);
+      const soldSeats = oldCapacity - oldSeatsRemaining;
+      const newCapacity = capacity === undefined ? oldCapacity : Number(capacity);
+      if (!Number.isInteger(newCapacity) || newCapacity <= 0) {
+        throw new DomainError(
+          ErrorCodes.VALIDATION_ERROR,
+          'Ticket tier capacity must be a positive whole integer.'
+        );
+      }
+      if (newCapacity < soldSeats) {
+        throw new DomainError(
+          ErrorCodes.VALIDATION_ERROR,
+          `Capacity cannot be below ${soldSeats} already-sold seat(s).`,
+          { soldSeats, capacity: newCapacity }
+        );
+      }
+
+      const newPrice =
+        priceCents === undefined ? Number(tierRow.price_cents) : Number(priceCents);
+      if (!Number.isInteger(newPrice) || newPrice < 0) {
+        throw new DomainError(
+          ErrorCodes.VALIDATION_ERROR,
+          'Ticket tier price must be a whole-integer kobo/cents value of zero or more.'
+        );
+      }
+      const newName =
+        name === undefined
+          ? tierRow.name
+          : String(name).trim();
+      if (!newName) {
+        throw new DomainError(
+          ErrorCodes.VALIDATION_ERROR,
+          'Ticket tier name cannot be empty.'
+        );
+      }
+
+      const nextSeatsRemaining = newCapacity - soldSeats;
+      this.db
+        .prepare(
+          `UPDATE ticket_tiers
+           SET name = ?, price_cents = ?, capacity = ?, seats_remaining = ?
+           WHERE id = ? AND event_id = ?`
+        )
+        .run(newName, newPrice, newCapacity, nextSeatsRemaining, tierId, eventId);
+
+      this.db.exec('COMMIT');
+      return serializeEvent(await this.findById(eventId));
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      throw err;
+    }
+  }
 }
 
 export class SqliteBookingRepository {
@@ -192,8 +277,9 @@ export class SqliteBookingRepository {
       INSERT INTO bookings (
         id, reference, event_id, event_title, tier_id, tier_name,
         attendee_name, attendee_email, quantity, unit_price_cents, total_cents,
-        status, payment_json, refund_json, created_at, updated_at, confirmed_at, cancelled_at, checked_in_at, refunded_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        status, payment_json, refund_json, created_at, updated_at, confirmed_at,
+        cancelled_at, checked_in_at, refunded_at, expired_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(reference) DO UPDATE SET
         status = excluded.status,
         payment_json = excluded.payment_json,
@@ -202,7 +288,8 @@ export class SqliteBookingRepository {
         confirmed_at = excluded.confirmed_at,
         cancelled_at = excluded.cancelled_at,
         checked_in_at = excluded.checked_in_at,
-        refunded_at = excluded.refunded_at
+        refunded_at = excluded.refunded_at,
+        expired_at = excluded.expired_at
     `);
 
     stmt.run(
@@ -225,7 +312,8 @@ export class SqliteBookingRepository {
       booking.confirmedAt || null,
       booking.cancelledAt || null,
       booking.checkedInAt || null,
-      booking.refundedAt || null
+      booking.refundedAt || null,
+      booking.expiredAt || null
     );
 
     return this.findByReference(booking.reference);
@@ -252,6 +340,84 @@ export class SqliteBookingRepository {
       .prepare('SELECT * FROM bookings ORDER BY created_at DESC')
       .all();
     return rows.map(hydrateBookingRow);
+  }
+
+  async expirePendingBookingsTransactional({ cutoffIso, nowIso }) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const rows = this.db
+        .prepare(
+          `SELECT * FROM bookings
+           WHERE status = 'PENDING' AND created_at <= ?`
+        )
+        .all(cutoffIso);
+
+      const expiredBookings = [];
+      let seatsRestored = 0;
+
+      for (const row of rows) {
+        const booking = hydrateBookingRow(row);
+        const nextBooking = transitionBookingState(
+          booking,
+          BookingStates.EXPIRED,
+          nowIso
+        );
+
+        const tier = this.db
+          .prepare(
+            'SELECT capacity, seats_remaining FROM ticket_tiers WHERE id = ?'
+          )
+          .get(booking.tierId);
+        if (tier) {
+          const capacity = Number(tier.capacity);
+          const remaining = Number(tier.seats_remaining);
+          const restored = Math.min(
+            booking.quantity,
+            Math.max(0, capacity - remaining)
+          );
+          if (restored > 0) {
+            this.db
+              .prepare(
+                'UPDATE ticket_tiers SET seats_remaining = ? WHERE id = ?'
+              )
+              .run(Math.min(capacity, remaining + restored), booking.tierId);
+            seatsRestored += restored;
+          }
+        }
+
+        this.db
+          .prepare(
+            `UPDATE bookings
+             SET status = ?, expired_at = ?, updated_at = ?
+             WHERE reference = ?`
+          )
+          .run(
+            BookingStates.EXPIRED,
+            nowIso,
+            nowIso,
+            booking.reference
+          );
+
+        const hydrated = this.db
+          .prepare('SELECT * FROM bookings WHERE reference = ?')
+          .get(booking.reference);
+        expiredBookings.push(hydrateBookingRow(hydrated));
+      }
+
+      this.db.exec('COMMIT');
+      return {
+        expiredCount: expiredBookings.length,
+        expiredBookings,
+        seatsRestored,
+      };
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      throw err;
+    }
   }
 
   async searchBookings({ q = '', status = 'ALL' } = {}) {

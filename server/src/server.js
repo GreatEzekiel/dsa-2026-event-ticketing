@@ -151,7 +151,7 @@ export function createAppServer({
       sendJson(res, 200, {
         status: 'ok',
         service: 'eventpulse-sqlite-api',
-        build: 'build-7',
+        build: 'build-8',
         storage: 'sqlite',
         uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
       });
@@ -205,7 +205,7 @@ if (isDirectRun) {
   });
   server.listen(port, host, () => {
     console.log(
-      `EventPulse Build 7 SQLite API listening at http://${host}:${port} (db: ${
+      `EventPulse Build 8 SQLite API listening at http://${host}:${port} (db: ${
         process.env.SQLITE_DB_PATH || 'data/eventpulse.sqlite'
       })`
     );
