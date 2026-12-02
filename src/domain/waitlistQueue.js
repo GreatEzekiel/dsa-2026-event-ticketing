@@ -50,6 +50,26 @@ export class WaitlistQueue {
     return this.head ? this.head.entry : null;
   }
 
+  removeById(id) {
+    let previous = null;
+    let curr = this.head;
+    while (curr) {
+      if (curr.entry.id === id) {
+        if (previous) {
+          previous.next = curr.next;
+        } else {
+          this.head = curr.next;
+        }
+        if (!curr.next) this.tail = previous;
+        this._size -= 1;
+        return curr.entry;
+      }
+      previous = curr;
+      curr = curr.next;
+    }
+    return null;
+  }
+
   hasAttendee(attendeeEmail) {
     let curr = this.head;
     while (curr) {

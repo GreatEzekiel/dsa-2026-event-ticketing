@@ -1,4 +1,4 @@
-# Combined Builds 1–6 Milestones
+# Combined Builds 1–7 Milestones
 
 ## Build 1: Domain Core (`build-1`)
 - [x] `src/domain/errors.js`, `src/domain/ids.js`, `src/domain/browserIds.js`, `src/domain/waitlistQueue.js`, `src/domain/inventory.js`
@@ -23,3 +23,9 @@
 - [x] `checkInBooking`, `joinWaitlist`, `listWaitlist`, `promoteNextFromWaitlist`, and `releaseSeats` in `server/src/services/ticketingService.js`.
 - [x] REST endpoints in `server/src/routes/api.js`: `POST /api/bookings/:reference/checkin`, `GET /api/events/:id/tiers/:tierId/waitlist`, `POST /api/events/:id/tiers/:tierId/waitlist`, `POST /api/events/:id/tiers/:tierId/waitlist/promote`, and `POST /api/events/:id/tiers/:tierId/release`.
 - [x] React UI waitlist, check-in, and seat-release promotion controls + `test/build6.test.js`.
+
+## Build 7: Refunds, Booking Search & Organizer Summary (`build-7`)
+- [x] Migration v3: `refunded_at`, `refund_json`, and `cancelled_at` columns.
+- [x] Cancellation-to-refund transitions, booking search/filtering, waitlist cancellation, and summary metrics.
+- [x] REST routes for refunds, booking search, waitlist cancellation, and summary.
+- [x] React refund/search/leave controls and summary metric cards + `test/build7.test.js`.

@@ -16,6 +16,8 @@ export default function BookingSandboxPage({
   onJoinWaitlist,
   onReleaseAndPromote,
   onPromoteNext,
+  onRefundBooking,
+  onCancelWaitlistEntry,
   feedback,
 }) {
   const event = events.find((e) => e.id === selectedEventId) || events[0];
@@ -84,7 +86,7 @@ export default function BookingSandboxPage({
         </div>
         <div className="text-xs text-slate-600">
           <p className="font-semibold text-slate-900">{event.venue}</p>
-          <p>Build 6: Book, pay, check in CONFIRMED guests, release seats &amp; promote FIFO waitlist.</p>
+          <p>Book, pay, check in CONFIRMED guests, release seats &amp; promote FIFO waitlist.</p>
         </div>
       </div>
 
@@ -208,7 +210,18 @@ export default function BookingSandboxPage({
                   <span>
                     <strong>#{item.position}</strong> {item.attendeeName} ({item.attendeeEmail})
                   </span>
-                  <span className="font-semibold">Qty: {item.desiredQuantity}</span>
+                  <span className="flex items-center gap-2">
+                    <span className="font-semibold">Qty: {item.desiredQuantity}</span>
+                    {typeof onCancelWaitlistEntry === 'function' && (
+                      <button
+                        type="button"
+                        onClick={() => onCancelWaitlistEntry(event.id, activeTier.id, item.id)}
+                        className="rounded border border-amber-300 bg-white px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 cursor-pointer"
+                      >
+                        Leave
+                      </button>
+                    )}
+                  </span>
                 </div>
               ))}
             </div>
@@ -264,6 +277,15 @@ export default function BookingSandboxPage({
                         className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100 cursor-pointer"
                       >
                         Cancel
+                      </button>
+                    )}
+                    {b.status === BookingStates.CANCELLED && typeof onRefundBooking === 'function' && (
+                      <button
+                        type="button"
+                        onClick={() => onRefundBooking(b.reference)}
+                        className="rounded-lg bg-violet-600 px-3 py-1 text-xs font-semibold text-white hover:bg-violet-500 cursor-pointer"
+                      >
+                        Refund
                       </button>
                     )}
                   </td>

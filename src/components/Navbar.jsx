@@ -18,7 +18,7 @@ export default function Navbar({
           <div>
             <span className="font-bold text-lg tracking-tight">EventPulse.ng</span>
             <span className="ml-2 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
-              Builds 1–6 • SQLite
+              Book • Event • Check-In
             </span>
           </div>
         </div>
@@ -49,7 +49,7 @@ export default function Navbar({
                 : 'text-slate-300 hover:bg-slate-800 hover:text-white'
             }`}
           >
-            Catalog (B2/B5)
+            Catalog
           </button>
           <button
             type="button"
@@ -71,7 +71,7 @@ export default function Navbar({
                 : 'text-slate-300 hover:bg-slate-800 hover:text-white'
             }`}
           >
-            State Machine (B3)
+            State Machine
           </button>
         </div>
       </div>

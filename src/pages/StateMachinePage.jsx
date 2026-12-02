@@ -20,7 +20,7 @@ export default function StateMachinePage({ bookings, onTransition }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-xl font-bold text-slate-900">
-              Build 3 &amp; Build 6 — Booking Lifecycle State Machine
+              Build 3 &amp; Booking Lifecycle State Machine
             </h1>
             <p className="text-sm text-slate-600 mt-1">
               Validates transitions including <code>CONFIRMED &rarr; CHECKED_IN</code> and rejects illegal transitions.

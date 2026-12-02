@@ -1,5 +1,5 @@
 /**
- * Build 5 + Build 6 — Versioned SQLite Schema Migrations
+ * Build 5 + Build 6 + Build 7 — Versioned SQLite Schema Migrations
  */
 
 const MIGRATIONS = Object.freeze([
@@ -69,6 +69,15 @@ const MIGRATIONS = Object.freeze([
       ALTER TABLE waitlist_entries ADD COLUMN status TEXT NOT NULL DEFAULT 'WAITING';
       ALTER TABLE waitlist_entries ADD COLUMN promoted_booking_ref TEXT;
       ALTER TABLE waitlist_entries ADD COLUMN promoted_at TEXT;
+    `,
+  },
+  {
+    version: 3,
+    name: 'add_refund_and_waitlist_cancellation_columns',
+    sql: `
+      ALTER TABLE bookings ADD COLUMN refunded_at TEXT;
+      ALTER TABLE bookings ADD COLUMN refund_json TEXT;
+      ALTER TABLE waitlist_entries ADD COLUMN cancelled_at TEXT;
     `,
   },
 ]);

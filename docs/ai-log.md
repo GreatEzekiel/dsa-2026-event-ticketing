@@ -29,3 +29,7 @@
 - **Prompt Asked:** Add Build 6 on top of Builds 1–5 with SQLite waitlist persistence, FIFO promotion when seats open or are released, attendee check-in (`CONFIRMED` → `CHECKED_IN`), REST endpoints, React UI controls, and `node:test` tests.
 - **What Came Back:** Migration v2 (`server/src/db/migrations.js`), `SqliteWaitlistRepository` and transactional `promoteNextFromWaitlistTransactional` / `releaseSeatsTransactional` (`server/src/repos/sqliteRepositories.js`), updated `TicketingService` (`server/src/services/ticketingService.js`), new REST routes (`server/src/routes/api.js`), React UI waitlist/check-in/release controls (`src/`), and `test/build6.test.js`.
 - **What Was Wrong / Changed:** Enforced in `checkInBooking` that only `CONFIRMED` bookings can transition to `CHECKED_IN`, throwing `INVALID_TRANSITION` if a booking is still `PENDING` or already `CANCELLED`.
+
+## Build 7 — Refunds, Booking Search & Organizer Summary
+- **Prompt Asked:** Add refund persistence and `CANCELLED` → `REFUNDED` guards, booking keyword/status search, waitlist cancellation with FIFO position recalculation, summary metrics, REST routes, React controls, and tests.
+- **What Came Back:** Migration v3, refund and summary repository/service methods, waitlist cancellation support, new API client/routes, catalog refund/search/summary UI, sandbox refund/leave controls, and `test/build7.test.js`.

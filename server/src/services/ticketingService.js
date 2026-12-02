@@ -1,5 +1,5 @@
 /**
- * Build 4 + Build 5 + Build 6 — Application Service Layer (async/await + Dependency Injection)
+ * Build 4 + Build 5 + Build 6 + Build 7 — Application Service Layer (async/await + Dependency Injection)
  */
 
 import { DomainError, ErrorCodes } from '../../../src/domain/errors.js';
@@ -198,6 +198,28 @@ export class TicketingService {
     return [];
   }
 
+  async searchBookings({ q = '', status = 'ALL' } = {}) {
+    if (typeof this.bookingRepo.searchBookings === 'function') {
+      return this.bookingRepo.searchBookings({ q, status });
+    }
+    const keyword = String(q || '').trim().toLowerCase();
+    const normalizedStatus = String(status || 'ALL').trim().toUpperCase();
+    const all = await this.listBookings();
+    return all.filter((booking) => {
+      const statusMatches =
+        normalizedStatus === 'ALL' || booking.status === normalizedStatus;
+      if (!statusMatches) return false;
+      if (!keyword) return true;
+      return [
+        booking.reference,
+        booking.attendeeName,
+        booking.attendeeEmail,
+        booking.eventTitle,
+        booking.tierName,
+      ].some((value) => String(value || '').toLowerCase().includes(keyword));
+    });
+  }
+
   async payBookingMock(reference, { method = 'MOCK_CARD', cardLast4 = '4242' } = {}) {
     const booking = await this.bookingRepo.findByReference(reference);
     if (booking.status !== BookingStates.PENDING) {
@@ -275,6 +297,19 @@ export class TicketingService {
     };
   }
 
+  async refundBooking(reference, { reason = 'Organizer refund' } = {}) {
+    const booking = await this.bookingRepo.findByReference(reference);
+    const nowIso = this.clock().toISOString();
+    transitionBookingState(booking, BookingStates.REFUNDED, nowIso);
+    const refundReason = String(reason || '').trim() || 'Organizer refund';
+    booking.refund = {
+      reason: refundReason,
+      amountCents: booking.totalCents,
+      refundedAt: nowIso,
+    };
+    return this.bookingRepo.save(booking);
+  }
+
   /**
    * Build 6 — Join FIFO waitlist in SQLite.
    */
@@ -310,6 +345,24 @@ export class TicketingService {
   async listWaitlist(eventId, tierId) {
     if (!this.waitlistRepo) return [];
     return this.waitlistRepo.listWaitlist(eventId, tierId);
+  }
+
+  async cancelWaitlistEntry(eventId, tierId, entryId) {
+    if (
+      this.waitlistRepo &&
+      typeof this.waitlistRepo.cancelWaitlistEntry === 'function'
+    ) {
+      return this.waitlistRepo.cancelWaitlistEntry(
+        eventId,
+        tierId,
+        entryId,
+        this.clock().toISOString()
+      );
+    }
+    throw new DomainError(
+      ErrorCodes.VALIDATION_ERROR,
+      'Waitlist cancellation requires a waitlist repository.'
+    );
   }
 
   /**
@@ -371,5 +424,78 @@ export class TicketingService {
       refGenerator: this.refGenerator,
       nowIso: this.clock().toISOString(),
     });
+  }
+
+  async getSummary() {
+    if (typeof this.bookingRepo.getSummary === 'function') {
+      return this.bookingRepo.getSummary();
+    }
+
+    const [events, bookings] = await Promise.all([
+      this.eventRepo.listAll(),
+      this.bookingRepo.listAll(),
+    ]);
+    let grossPaidCents = 0;
+    let refundedCents = 0;
+    let totalCapacity = 0;
+    let totalSeatsRemaining = 0;
+    let checkedInBookingsCount = 0;
+
+    for (const event of events) {
+      const tiers =
+        event.tiers instanceof Map
+          ? Array.from(event.tiers.values())
+          : Array.isArray(event.tiers)
+          ? event.tiers
+          : Object.values(event.tiers || {});
+      for (const tier of tiers) {
+        totalCapacity += Number(tier.capacity || 0);
+        totalSeatsRemaining += Number(tier.seatsRemaining || 0);
+      }
+    }
+
+    for (const booking of bookings) {
+      if (
+        booking.status === BookingStates.CONFIRMED ||
+        booking.status === BookingStates.CHECKED_IN ||
+        booking.status === BookingStates.REFUNDED
+      ) {
+        grossPaidCents += Number(booking.totalCents || 0);
+      }
+      if (booking.status === BookingStates.REFUNDED) {
+        refundedCents += Number(booking.totalCents || 0);
+      }
+      if (booking.status === BookingStates.CHECKED_IN) {
+        checkedInBookingsCount += 1;
+      }
+    }
+
+    let totalWaitlistWaiting = 0;
+    if (this.waitlistRepo && typeof this.waitlistRepo.listWaitlist === 'function') {
+      for (const event of events) {
+        const tiers =
+          event.tiers instanceof Map
+            ? Array.from(event.tiers.values())
+            : Array.isArray(event.tiers)
+            ? event.tiers
+            : Object.values(event.tiers || {});
+        for (const tier of tiers) {
+          const entries = await this.waitlistRepo.listWaitlist(event.id, tier.id);
+          totalWaitlistWaiting += entries.length;
+        }
+      }
+    }
+
+    return {
+      grossPaidCents,
+      refundedCents,
+      netRetainedCents: grossPaidCents - refundedCents,
+      totalCapacity,
+      totalSeatsRemaining,
+      totalWaitlistWaiting,
+      checkedInBookingsCount,
+      bookingsCount: bookings.length,
+      eventsCount: events.length,
+    };
   }
 }

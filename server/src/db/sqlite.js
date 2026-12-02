@@ -1,5 +1,5 @@
 /**
- * Build 5 + Build 6 — SQLite Database Connection Factory
+ * Build 5 + Build 6 + Build 7 — SQLite Database Connection Factory
  */
 
 import fs from 'node:fs';

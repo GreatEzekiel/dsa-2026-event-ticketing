@@ -1,5 +1,5 @@
 /**
- * Build 5 + Build 6 — SQLite Repositories & Transactional Operations
+ * Build 5 + Build 6 + Build 7 — SQLite Repositories & Transactional Operations
  * Supports events, ticket_tiers, bookings (including check-in), waitlist_entries,
  * seat release, and FIFO waitlist promotion.
  */
@@ -71,6 +71,8 @@ function hydrateBookingRow(row) {
     confirmedAt: row.confirmed_at || undefined,
     cancelledAt: row.cancelled_at || undefined,
     checkedInAt: row.checked_in_at || undefined,
+    refundedAt: row.refunded_at || undefined,
+    refund: row.refund_json ? JSON.parse(row.refund_json) : null,
   };
 }
 
@@ -86,6 +88,7 @@ function hydrateWaitlistRow(row, position = null) {
     promotedBookingRef: row.promoted_booking_ref || null,
     joinedAt: row.joined_at,
     promotedAt: row.promoted_at || null,
+    cancelledAt: row.cancelled_at || null,
     ...(position !== null ? { position } : {}),
   };
 }
@@ -189,15 +192,17 @@ export class SqliteBookingRepository {
       INSERT INTO bookings (
         id, reference, event_id, event_title, tier_id, tier_name,
         attendee_name, attendee_email, quantity, unit_price_cents, total_cents,
-        status, payment_json, created_at, updated_at, confirmed_at, cancelled_at, checked_in_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        status, payment_json, refund_json, created_at, updated_at, confirmed_at, cancelled_at, checked_in_at, refunded_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(reference) DO UPDATE SET
         status = excluded.status,
         payment_json = excluded.payment_json,
+        refund_json = excluded.refund_json,
         updated_at = excluded.updated_at,
         confirmed_at = excluded.confirmed_at,
         cancelled_at = excluded.cancelled_at,
-        checked_in_at = excluded.checked_in_at
+        checked_in_at = excluded.checked_in_at,
+        refunded_at = excluded.refunded_at
     `);
 
     stmt.run(
@@ -214,11 +219,13 @@ export class SqliteBookingRepository {
       booking.totalCents,
       booking.status,
       booking.payment ? JSON.stringify(booking.payment) : null,
+      booking.refund ? JSON.stringify(booking.refund) : null,
       booking.createdAt,
       booking.updatedAt,
       booking.confirmedAt || null,
       booking.cancelledAt || null,
-      booking.checkedInAt || null
+      booking.checkedInAt || null,
+      booking.refundedAt || null
     );
 
     return this.findByReference(booking.reference);
@@ -245,6 +252,76 @@ export class SqliteBookingRepository {
       .prepare('SELECT * FROM bookings ORDER BY created_at DESC')
       .all();
     return rows.map(hydrateBookingRow);
+  }
+
+  async searchBookings({ q = '', status = 'ALL' } = {}) {
+    const keyword = String(q || '').trim().toLowerCase();
+    const normalizedStatus = String(status || 'ALL').trim().toUpperCase();
+    let sql = 'SELECT * FROM bookings';
+    const clauses = [];
+    const params = [];
+
+    if (keyword) {
+      clauses.push(`(
+        lower(reference) LIKE ?
+        OR lower(attendee_name) LIKE ?
+        OR lower(attendee_email) LIKE ?
+        OR lower(event_title) LIKE ?
+        OR lower(tier_name) LIKE ?
+      )`);
+      const pattern = `%${keyword}%`;
+      params.push(pattern, pattern, pattern, pattern, pattern);
+    }
+    if (normalizedStatus && normalizedStatus !== 'ALL') {
+      clauses.push('status = ?');
+      params.push(normalizedStatus);
+    }
+    if (clauses.length) sql += ` WHERE ${clauses.join(' AND ')}`;
+    sql += ' ORDER BY created_at DESC';
+
+    const rows = this.db.prepare(sql).all(...params);
+    return rows.map(hydrateBookingRow);
+  }
+
+  async getSummary() {
+    const grossRow = this.db.prepare(`
+      SELECT COALESCE(SUM(total_cents), 0) AS total
+      FROM bookings
+      WHERE status IN ('CONFIRMED', 'CHECKED_IN', 'REFUNDED')
+    `).get();
+    const refundedRow = this.db.prepare(`
+      SELECT COALESCE(SUM(total_cents), 0) AS total
+      FROM bookings
+      WHERE status = 'REFUNDED'
+    `).get();
+    const totalCapacity = this.db.prepare(
+      'SELECT COALESCE(SUM(capacity), 0) AS total FROM ticket_tiers'
+    ).get();
+    const totalSeatsRemaining = this.db.prepare(
+      'SELECT COALESCE(SUM(seats_remaining), 0) AS total FROM ticket_tiers'
+    ).get();
+    const waitlistWaiting = this.db.prepare(
+      `SELECT COUNT(*) AS total FROM waitlist_entries WHERE status = 'WAITING'`
+    ).get();
+    const checkedIn = this.db.prepare(
+      `SELECT COUNT(*) AS total FROM bookings WHERE status = 'CHECKED_IN'`
+    ).get();
+    const bookingsCount = this.db.prepare('SELECT COUNT(*) AS total FROM bookings').get();
+    const eventsCount = this.db.prepare('SELECT COUNT(*) AS total FROM events').get();
+
+    const grossPaidCents = Number(grossRow?.total || 0);
+    const refundedCents = Number(refundedRow?.total || 0);
+    return {
+      grossPaidCents,
+      refundedCents,
+      netRetainedCents: grossPaidCents - refundedCents,
+      totalCapacity: Number(totalCapacity?.total || 0),
+      totalSeatsRemaining: Number(totalSeatsRemaining?.total || 0),
+      totalWaitlistWaiting: Number(waitlistWaiting?.total || 0),
+      checkedInBookingsCount: Number(checkedIn?.total || 0),
+      bookingsCount: Number(bookingsCount?.total || 0),
+      eventsCount: Number(eventsCount?.total || 0),
+    };
   }
 
   async createBookingTransactional({
@@ -478,6 +555,63 @@ export class SqliteWaitlistRepository {
       .all(eventId, tierId);
 
     return rows.map((row, index) => hydrateWaitlistRow(row, index + 1));
+  }
+
+  async cancelWaitlistEntry(eventId, tierId, entryId, nowIso) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const row = this.db
+        .prepare(
+          `SELECT * FROM waitlist_entries
+           WHERE id = ? AND event_id = ? AND tier_id = ?`
+        )
+        .get(entryId, eventId, tierId);
+      if (!row) {
+        throw new DomainError(
+          ErrorCodes.NOT_FOUND,
+          `Waitlist entry not found: ${entryId}`,
+          { eventId, tierId, entryId }
+        );
+      }
+      if (row.status !== 'WAITING') {
+        throw new DomainError(
+          ErrorCodes.INVALID_TRANSITION,
+          `Cannot cancel waitlist entry in ${row.status} state.`,
+          { eventId, tierId, entryId, status: row.status }
+        );
+      }
+
+      this.db
+        .prepare(
+          `UPDATE waitlist_entries
+           SET status = 'CANCELLED', cancelled_at = ?
+           WHERE id = ?`
+        )
+        .run(nowIso, entryId);
+
+      const remaining = this.db
+        .prepare(
+          `SELECT * FROM waitlist_entries
+           WHERE event_id = ? AND tier_id = ? AND status = 'WAITING'
+           ORDER BY joined_at ASC, rowid ASC`
+        )
+        .all(eventId, tierId);
+
+      this.db.exec('COMMIT');
+      return {
+        entry: hydrateWaitlistRow(
+          this.db.prepare('SELECT * FROM waitlist_entries WHERE id = ?').get(entryId)
+        ),
+        waitlist: remaining.map((item, index) => hydrateWaitlistRow(item, index + 1)),
+      };
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      throw err;
+    }
   }
 
   /**

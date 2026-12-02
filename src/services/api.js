@@ -44,10 +44,20 @@ export function createApiClient(baseUrl = DEFAULT_BASE_URL) {
       return data.events || [];
     },
 
-    async listBookings() {
-      const res = await fetch(`${root}/api/bookings`);
+    async listBookings({ q = '', status = 'ALL' } = {}) {
+      const params = new URLSearchParams();
+      if (q) params.set('q', q);
+      if (status && status !== 'ALL') params.set('status', status);
+      const qs = params.toString();
+      const res = await fetch(`${root}/api/bookings${qs ? `?${qs}` : ''}`);
       const data = await parseResponse(res);
       return data.bookings || [];
+    },
+
+    async getSummary() {
+      const res = await fetch(`${root}/api/summary`);
+      const data = await parseResponse(res);
+      return data.summary;
     },
 
     async createEvent(payload) {
@@ -103,6 +113,16 @@ export function createApiClient(baseUrl = DEFAULT_BASE_URL) {
       return parseResponse(res);
     },
 
+    async refundBooking(reference, payload = {}) {
+      const res = await fetch(`${root}/api/bookings/${encodeURIComponent(reference)}/refund`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await parseResponse(res);
+      return data.booking;
+    },
+
     async listWaitlist(eventId, tierId) {
       const res = await fetch(
         `${root}/api/events/${encodeURIComponent(eventId)}/tiers/${encodeURIComponent(tierId)}/waitlist`
@@ -141,6 +161,14 @@ export function createApiClient(baseUrl = DEFAULT_BASE_URL) {
         {
           method: 'POST',
         }
+      );
+      return parseResponse(res);
+    },
+
+    async cancelWaitlistEntry(eventId, tierId, entryId) {
+      const res = await fetch(
+        `${root}/api/events/${encodeURIComponent(eventId)}/tiers/${encodeURIComponent(tierId)}/waitlist/${encodeURIComponent(entryId)}/cancel`,
+        { method: 'POST' }
       );
       return parseResponse(res);
     },

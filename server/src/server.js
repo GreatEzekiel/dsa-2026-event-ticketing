@@ -1,5 +1,5 @@
 /**
- * Build 3 + Build 4 + Build 5 + Build 6 — SQLite-Backed Node.js HTTP Server & REST API
+ * Build 3 + Build 4 + Build 5 + Build 6 + Build 7 — SQLite-Backed Node.js HTTP Server & REST API
  */
 
 import http from 'node:http';
@@ -151,7 +151,7 @@ export function createAppServer({
       sendJson(res, 200, {
         status: 'ok',
         service: 'eventpulse-sqlite-api',
-        build: 'build-6',
+        build: 'build-7',
         storage: 'sqlite',
         uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
       });
@@ -205,7 +205,7 @@ if (isDirectRun) {
   });
   server.listen(port, host, () => {
     console.log(
-      `EventPulse Build 6 SQLite API listening at http://${host}:${port} (db: ${
+      `EventPulse Build 7 SQLite API listening at http://${host}:${port} (db: ${
         process.env.SQLITE_DB_PATH || 'data/eventpulse.sqlite'
       })`
     );

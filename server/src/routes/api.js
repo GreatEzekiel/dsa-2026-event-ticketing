@@ -1,5 +1,5 @@
 /**
- * Build 4 + Build 6 — REST API Route Handlers
+ * Build 4 + Build 6 + Build 7 — REST API Route Handlers
  */
 
 import { DomainError, ErrorCodes } from '../../../src/domain/errors.js';
@@ -115,6 +115,20 @@ export async function handleApiRequest({ req, res, pathname, searchParams, servi
       return true;
     }
 
+    // POST /api/events/:id/tiers/:tierId/waitlist/:entryId/cancel
+    const cancelWaitlistMatch = pathname.match(
+      /^\/api\/events\/([^/]+)\/tiers\/([^/]+)\/waitlist\/([^/]+)\/cancel$/
+    );
+    if (req.method === 'POST' && cancelWaitlistMatch) {
+      const result = await service.cancelWaitlistEntry(
+        cancelWaitlistMatch[1],
+        cancelWaitlistMatch[2],
+        cancelWaitlistMatch[3]
+      );
+      sendJson(res, 200, result);
+      return true;
+    }
+
     // POST /api/events/:id/tiers/:tierId/release
     const releaseMatch = pathname.match(
       /^\/api\/events\/([^/]+)\/tiers\/([^/]+)\/release$/
@@ -133,8 +147,18 @@ export async function handleApiRequest({ req, res, pathname, searchParams, servi
 
     // GET /api/bookings
     if (req.method === 'GET' && pathname === '/api/bookings') {
-      const bookings = await service.listBookings();
+      const bookings = await service.searchBookings({
+        q: searchParams.get('q') || '',
+        status: searchParams.get('status') || 'ALL',
+      });
       sendJson(res, 200, { bookings });
+      return true;
+    }
+
+    // GET /api/summary
+    if (req.method === 'GET' && pathname === '/api/summary') {
+      const summary = await service.getSummary();
+      sendJson(res, 200, { summary });
       return true;
     }
 
@@ -168,6 +192,15 @@ export async function handleApiRequest({ req, res, pathname, searchParams, servi
     if (req.method === 'POST' && cancelMatch) {
       const result = await service.cancelBooking(cancelMatch[1]);
       sendJson(res, 200, result);
+      return true;
+    }
+
+    // POST /api/bookings/:reference/refund
+    const refundMatch = pathname.match(/^\/api\/bookings\/([^/]+)\/refund$/);
+    if (req.method === 'POST' && refundMatch) {
+      const body = await readJsonBody(req);
+      const booking = await service.refundBooking(refundMatch[1], body);
+      sendJson(res, 200, { booking });
       return true;
     }
 

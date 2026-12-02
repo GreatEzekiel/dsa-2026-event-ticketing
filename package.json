@@ -1,8 +1,8 @@
 {
-  "name": "eventpulse-builds-1-2-3-4-5-6",
+  "name": "eventpulse-builds-1-2-3-4-5-6-7",
   "private": true,
-  "version": "6.0.0",
-  "description": "EventPulse.ng Combined Builds 1–6: Domain Core + Pure Search & Stable Merge Sort + Booking State Machine & Server + REST API + SQLite Persistence & Transactions + SQLite Waitlist, Check-In & Seat Release Promotion + node:test Suite + React.js + Vite + Tailwind CSS v4",
+  "version": "7.0.0",
+  "description": "EventPulse.ng Combined Builds 1–7: Domain Core + Pure Search & Stable Merge Sort + Booking State Machine & Server + REST API + SQLite Persistence & Transactions + SQLite Waitlist, Check-In & Seat Release Promotion + Refunds & Summary + node:test Suite + React.js + Vite + Tailwind CSS v4",
   "type": "module",
   "scripts": {
     "dev": "vite",

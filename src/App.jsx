@@ -68,16 +68,19 @@ export default function App() {
   const [apiEvents, setApiEvents] = useState([]);
   const [apiBookings, setApiBookings] = useState([]);
   const [apiWaitlist, setApiWaitlist] = useState([]);
+  const [summary, setSummary] = useState(null);
   const [feedback, setFeedback] = useState(null);
 
   const syncFromSqliteApi = useCallback(async (targetEventId = null) => {
     try {
-      const [evList, bList] = await Promise.all([
+      const [evList, bList, summaryData] = await Promise.all([
         apiClient.listEvents({ includeUnpublished: true }),
         apiClient.listBookings(),
+        apiClient.getSummary(),
       ]);
       setApiEvents(evList);
       setApiBookings(bList);
+      setSummary(summaryData);
 
       const activeEv =
         evList.find((e) => e.id === (targetEventId || selectedEventId)) || evList[0];
@@ -140,7 +143,7 @@ export default function App() {
       if (sqliteMode) {
         const created = await apiClient.createEvent(payload);
         await syncFromSqliteApi(created.id);
-        setFeedback({ type: 'success', text: `Saved draft event in SQLite: ${created.title}` });
+        setFeedback({ type: 'success', text: `Saved draft event: ${created.title}` });
       } else {
         const created = localCatalogRef.current.createEvent(payload);
         setRevision((r) => r + 1);
@@ -156,7 +159,7 @@ export default function App() {
       if (sqliteMode) {
         const pub = await apiClient.publishEvent(eventId);
         await syncFromSqliteApi(eventId);
-        setFeedback({ type: 'success', text: `Published event in SQLite: ${pub.title}` });
+        setFeedback({ type: 'success', text: `Published event: ${pub.title}` });
       } else {
         const ev = localCatalogRef.current.getEvent(eventId);
         ev.published = true;
@@ -175,7 +178,7 @@ export default function App() {
         await syncFromSqliteApi(payload.eventId);
         setFeedback({
           type: 'success',
-          text: `SQLite Booking ${booking.reference} created (${booking.status}) — ${formatMoney(booking.totalCents)}.`,
+          text: `Booking ${booking.reference} created (${booking.status}) — ${formatMoney(booking.totalCents)}.`,
         });
       } else {
         const booking = localCatalogRef.current.bookTickets({
@@ -200,14 +203,14 @@ export default function App() {
         await syncFromSqliteApi();
         setFeedback({
           type: 'success',
-          text: `Mock payment persisted in SQLite for ${paid.reference} -> ${paid.status}.`,
+          text: `Mock payment ${paid.reference} -> ${paid.status}.`,
         });
       } else {
         const paid = localCatalogRef.current.transitionBooking(reference, 'CONFIRMED');
         setRevision((r) => r + 1);
         setFeedback({
           type: 'success',
-          text: `Mock payment succeeded for ${paid.reference} -> ${paid.status}.`,
+          text: `Payment succeeded for ${paid.reference} -> ${paid.status}.`,
         });
       }
     } catch (err) {
@@ -252,6 +255,34 @@ export default function App() {
         setFeedback({
           type: 'success',
           text: `Cancelled ${reference} (${res.booking.status}). Seats remaining: ${res.seatsRemaining}.`,
+        });
+      }
+    } catch (err) {
+      setFeedback({ type: 'error', text: `[${err.code || 'ERROR'}] ${err.message}` });
+    }
+  };
+
+  const handleRefundBooking = async (reference, reason = 'Organizer refund') => {
+    try {
+      if (sqliteMode) {
+        const refunded = await apiClient.refundBooking(reference, { reason });
+        await syncFromSqliteApi();
+        setFeedback({
+          type: 'success',
+          text: `Refunded ${refunded.reference} -> ${refunded.status}.`,
+        });
+      } else {
+        const refunded = localCatalogRef.current.transitionBooking(reference, 'REFUNDED');
+        refunded.refund = {
+          reason,
+          amountCents: refunded.totalCents,
+          refundedAt: new Date().toISOString(),
+        };
+        refunded.refundedAt = refunded.refund.refundedAt;
+        setRevision((r) => r + 1);
+        setFeedback({
+          type: 'success',
+          text: `Refunded ${refunded.reference} -> ${refunded.status}.`,
         });
       }
     } catch (err) {
@@ -335,6 +366,31 @@ export default function App() {
     }
   };
 
+  const handleCancelWaitlistEntry = async (eventId, tierId, entryId) => {
+    try {
+      if (sqliteMode) {
+        const res = await apiClient.cancelWaitlistEntry(eventId, tierId, entryId);
+        await syncFromSqliteApi(eventId);
+        setFeedback({
+          type: 'info',
+          text: `Removed ${res.entry.attendeeName} from the waitlist.`,
+        });
+      } else {
+        const tier = localCatalogRef.current.getTier(eventId, tierId);
+        const removed = tier.waitlist.removeById(entryId);
+        setRevision((r) => r + 1);
+        setFeedback({
+          type: 'info',
+          text: removed
+            ? `Removed ${removed.attendeeName} from the waitlist.`
+            : 'Waitlist entry not found.',
+        });
+      }
+    } catch (err) {
+      setFeedback({ type: 'error', text: `[${err.code || 'ERROR'}] ${err.message}` });
+    }
+  };
+
   const handleTransition = async (reference, nextState) => {
     try {
       if (sqliteMode && nextState === 'CONFIRMED') {
@@ -383,10 +439,13 @@ export default function App() {
         {activeView === 'catalog' && (
           <CatalogExplorerPage
             events={events}
+            bookings={bookings}
+            summary={summary}
             onInspectEvent={handleInspectEvent}
             onPublishEvent={handlePublishEvent}
             onCreateEvent={handleCreateEvent}
             onFilteredCountChange={setFilteredCount}
+            onRefundBooking={handleRefundBooking}
           />
         )}
 
@@ -407,6 +466,8 @@ export default function App() {
             onJoinWaitlist={handleJoinWaitlist}
             onReleaseAndPromote={handleReleaseAndPromote}
             onPromoteNext={handlePromoteNext}
+            onRefundBooking={handleRefundBooking}
+            onCancelWaitlistEntry={handleCancelWaitlistEntry}
             feedback={feedback}
           />
         )}
@@ -417,7 +478,7 @@ export default function App() {
       </main>
 
       <footer className="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-500">
-        EventPulse.ng &bull; Builds 1–6 Combined &bull; SQLite + React.js + Vite + Tailwind CSS v4
+        EventPulse.ng &bull; Builds 1–7 Combined &bull; SQLite + React.js + Vite + Tailwind CSS v4
       </footer>
     </div>
   );
