@@ -1,0 +1,241 @@
+/**
+ * Build 4 — Application Service Layer (async/await + Dependency Injection)
+ * Orchestrates createEvent, publishEvent, searchEvents, bookTickets,
+ * payBookingMock, and cancelBooking over injected repositories.
+ */
+
+import { DomainError, ErrorCodes } from '../../../src/domain/errors.js';
+import { TicketTier } from '../../../src/domain/inventory.js';
+import { BookingStates } from '../../../src/domain/bookingStateMachine.js';
+import { searchAndSortEvents } from '../../../src/domain/search.js';
+import { serializeEvent } from '../repos/inMemoryRepositories.js';
+
+export class TicketingService {
+  constructor({ eventRepo, bookingRepo, idGenerator, refGenerator, clock = () => new Date() }) {
+    if (!eventRepo || !bookingRepo) {
+      throw new Error('TicketingService requires eventRepo and bookingRepo dependencies.');
+    }
+    this.eventRepo = eventRepo;
+    this.bookingRepo = bookingRepo;
+    this.idGenerator = idGenerator;
+    this.refGenerator = refGenerator;
+    this.clock = clock;
+  }
+
+  async createEvent({ title, city, venue, startsAt, published = false, tiers = [] }) {
+    if (!title || !city || !venue || !startsAt) {
+      throw new DomainError(
+        ErrorCodes.VALIDATION_ERROR,
+        'Event requires title, city, venue, and startsAt.'
+      );
+    }
+    if (!Array.isArray(tiers) || tiers.length === 0) {
+      throw new DomainError(
+        ErrorCodes.VALIDATION_ERROR,
+        'Event requires at least one ticket tier.'
+      );
+    }
+
+    const tierMap = new Map();
+    for (const t of tiers) {
+      const tier = new TicketTier({
+        id: this.idGenerator('tier'),
+        name: t.name,
+        priceCents: Number(t.priceCents),
+        capacity: Number(t.capacity),
+      });
+      tierMap.set(tier.id, tier);
+    }
+
+    const event = {
+      id: this.idGenerator('evt'),
+      title: String(title).trim(),
+      city: String(city).trim(),
+      venue: String(venue).trim(),
+      startsAt: String(startsAt),
+      published: Boolean(published),
+      tiers: tierMap,
+    };
+
+    await this.eventRepo.save(event);
+    return serializeEvent(event);
+  }
+
+  async publishEvent(eventId) {
+    const event = await this.eventRepo.findById(eventId);
+    event.published = true;
+    await this.eventRepo.save(event);
+    return serializeEvent(event);
+  }
+
+  async searchEvents({
+    q = '',
+    city = 'ALL',
+    maxPriceCents = null,
+    onlyAvailable = false,
+    sort = 'dateAsc',
+    includeUnpublished = false,
+  } = {}) {
+    const allEvents = await this.eventRepo.listAll();
+    const parsedMaxPrice =
+      maxPriceCents === null || maxPriceCents === undefined || maxPriceCents === ''
+        ? null
+        : Number(maxPriceCents);
+
+    const sorted = searchAndSortEvents(
+      allEvents,
+      {
+        query: q,
+        city,
+        maxPriceCents: parsedMaxPrice,
+        onlyAvailable: Boolean(onlyAvailable),
+        onlyPublished: !Boolean(includeUnpublished),
+      },
+      sort
+    );
+
+    return sorted.map(serializeEvent);
+  }
+
+  async createBooking({ eventId, tierId, attendeeName, attendeeEmail, quantity }) {
+    const qty = Number(quantity);
+    if (!Number.isInteger(qty) || qty <= 0) {
+      throw new DomainError(
+        ErrorCodes.INVALID_QTY,
+        'Booking quantity must be a positive whole integer.',
+        { quantity }
+      );
+    }
+    if (!attendeeName || !attendeeEmail) {
+      throw new DomainError(
+        ErrorCodes.VALIDATION_ERROR,
+        'Attendee name and email are required.'
+      );
+    }
+
+    const event = await this.eventRepo.findById(eventId);
+    if (!event.published) {
+      throw new DomainError(
+        ErrorCodes.VALIDATION_ERROR,
+        'Cannot book tickets for an unpublished event.'
+      );
+    }
+
+    const tier = event.tiers.get(tierId);
+    if (!tier) {
+      throw new DomainError(
+        ErrorCodes.NOT_FOUND,
+        `Ticket tier not found: ${tierId}`,
+        { eventId, tierId }
+      );
+    }
+
+    if (tier.seatsRemaining < qty) {
+      throw new DomainError(
+        ErrorCodes.SOLD_OUT,
+        tier.seatsRemaining === 0
+          ? `${tier.name} is sold out.`
+          : `Only ${tier.seatsRemaining} seat(s) left in ${tier.name}, requested ${qty}.`,
+        {
+          eventId,
+          tierId,
+          requested: qty,
+          seatsRemaining: tier.seatsRemaining,
+        }
+      );
+    }
+
+    tier.seatsRemaining -= qty;
+    const nowIso = this.clock().toISOString();
+
+    const booking = {
+      id: this.idGenerator('bkg'),
+      reference: this.refGenerator(),
+      eventId: event.id,
+      eventTitle: event.title,
+      tierId: tier.id,
+      tierName: tier.name,
+      attendeeName: String(attendeeName).trim(),
+      attendeeEmail: String(attendeeEmail).trim(),
+      quantity: qty,
+      unitPriceCents: tier.priceCents,
+      totalCents: tier.priceCents * qty,
+      status: BookingStates.PENDING,
+      payment: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    await this.eventRepo.save(event);
+    await this.bookingRepo.save(booking);
+    return booking;
+  }
+
+  async getBooking(reference) {
+    return this.bookingRepo.findByReference(reference);
+  }
+
+  async payBookingMock(reference, { method = 'MOCK_CARD', cardLast4 = '4242' } = {}) {
+    const booking = await this.bookingRepo.findByReference(reference);
+    if (booking.status !== BookingStates.PENDING) {
+      throw new DomainError(
+        ErrorCodes.INVALID_TRANSITION,
+        `Cannot pay booking in ${booking.status} state; expected ${BookingStates.PENDING}.`,
+        { reference: booking.reference, currentStatus: booking.status }
+      );
+    }
+
+    const nowIso = this.clock().toISOString();
+    booking.status = BookingStates.CONFIRMED;
+    booking.confirmedAt = nowIso;
+    booking.updatedAt = nowIso;
+    booking.payment = {
+      provider: 'MOCK_GATEWAY',
+      method,
+      cardLast4: String(cardLast4).slice(-4),
+      amountCents: booking.totalCents,
+      paidAt: nowIso,
+    };
+
+    await this.bookingRepo.save(booking);
+    return booking;
+  }
+
+  async cancelBooking(reference) {
+    const booking = await this.bookingRepo.findByReference(reference);
+    if (booking.status === BookingStates.CANCELLED) {
+      throw new DomainError(
+        ErrorCodes.ALREADY_CANCELLED,
+        `Booking ${booking.reference} is already cancelled.`
+      );
+    }
+    if (
+      booking.status !== BookingStates.PENDING &&
+      booking.status !== BookingStates.CONFIRMED
+    ) {
+      throw new DomainError(
+        ErrorCodes.INVALID_TRANSITION,
+        `Cannot cancel booking in ${booking.status} state.`
+      );
+    }
+
+    const event = await this.eventRepo.findById(booking.eventId);
+    const tier = event.tiers.get(booking.tierId);
+    if (tier) {
+      tier.seatsRemaining += booking.quantity;
+    }
+
+    const nowIso = this.clock().toISOString();
+    booking.status = BookingStates.CANCELLED;
+    booking.cancelledAt = nowIso;
+    booking.updatedAt = nowIso;
+
+    await this.eventRepo.save(event);
+    await this.bookingRepo.save(booking);
+
+    return {
+      booking,
+      seatsRemaining: tier ? tier.seatsRemaining : null,
+    };
+  }
+}

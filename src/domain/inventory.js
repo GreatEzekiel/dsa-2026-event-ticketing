@@ -1,5 +1,6 @@
 import { DomainError, ErrorCodes } from './errors.js';
 import { WaitlistQueue } from './waitlistQueue.js';
+import { BookingStates, transitionBookingState } from './bookingStateMachine.js';
 
 export function formatMoney(amountInSmallestUnit, currencySymbol = '₦') {
   if (!Number.isInteger(amountInSmallestUnit)) {
@@ -16,7 +17,7 @@ export function formatMoney(amountInSmallestUnit, currencySymbol = '₦') {
 }
 
 export class TicketTier {
-  constructor({ id, name, priceCents, capacity }) {
+  constructor({ id, name, priceCents, capacity, seatsRemaining }) {
     if (!Number.isInteger(priceCents) || priceCents < 0) {
       throw new DomainError(
         ErrorCodes.INVALID_AMOUNT,
@@ -34,7 +35,10 @@ export class TicketTier {
     this.name = name;
     this.priceCents = priceCents;
     this.capacity = capacity;
-    this.seatsRemaining = capacity;
+    this.seatsRemaining =
+      typeof seatsRemaining === 'number' && Number.isInteger(seatsRemaining)
+        ? seatsRemaining
+        : capacity;
     this.waitlist = new WaitlistQueue();
   }
 
@@ -51,16 +55,17 @@ export class EventCatalog {
     this.bookingsByRef = new Map();
   }
 
-  createEvent({ title, city, venue, startsAt, tiers = [] }) {
+  createEvent({ title, city, venue, startsAt, published = true, tiers = [] }) {
     const eventId = this.idGenerator('evt');
     const tierMap = new Map();
 
     for (const t of tiers) {
       const tier = new TicketTier({
-        id: this.idGenerator('tier'),
+        id: t.id || this.idGenerator('tier'),
         name: t.name,
         priceCents: t.priceCents,
         capacity: t.capacity,
+        seatsRemaining: t.seatsRemaining,
       });
       tierMap.set(tier.id, tier);
     }
@@ -71,6 +76,7 @@ export class EventCatalog {
       city,
       venue,
       startsAt,
+      published: Boolean(published),
       tiers: tierMap,
     };
 
@@ -99,7 +105,14 @@ export class EventCatalog {
     return tier;
   }
 
-  bookTickets({ eventId, tierId, attendeeName, attendeeEmail, quantity }) {
+  bookTickets({
+    eventId,
+    tierId,
+    attendeeName,
+    attendeeEmail,
+    quantity,
+    initialStatus = BookingStates.CONFIRMED,
+  }) {
     if (!Number.isInteger(quantity) || quantity <= 0) {
       throw new DomainError(
         ErrorCodes.INVALID_QTY,
@@ -127,6 +140,7 @@ export class EventCatalog {
     }
 
     tier.seatsRemaining -= quantity;
+    const nowIso = new Date().toISOString();
 
     const booking = {
       id: this.idGenerator('bkg'),
@@ -140,11 +154,28 @@ export class EventCatalog {
       quantity,
       unitPriceCents: tier.priceCents,
       totalCents: tier.priceCents * quantity,
-      status: 'CONFIRMED',
-      createdAt: new Date().toISOString(),
+      status: initialStatus,
+      createdAt: nowIso,
+      updatedAt: nowIso,
     };
 
     this.bookingsByRef.set(booking.reference, booking);
+    return booking;
+  }
+
+  transitionBooking(reference, nextState) {
+    const booking = this.findBookingByReference(reference);
+    const previousStatus = booking.status;
+
+    if (
+      (previousStatus === BookingStates.PENDING || previousStatus === BookingStates.CONFIRMED) &&
+      (nextState === BookingStates.CANCELLED || nextState === BookingStates.EXPIRED)
+    ) {
+      const tier = this.getTier(booking.eventId, booking.tierId);
+      tier.seatsRemaining += booking.quantity;
+    }
+
+    transitionBookingState(booking, nextState);
     return booking;
   }
 
@@ -194,7 +225,7 @@ export class EventCatalog {
   cancelBooking(reference) {
     const booking = this.findBookingByReference(reference);
 
-    if (booking.status === 'CANCELLED') {
+    if (booking.status === BookingStates.CANCELLED) {
       throw new DomainError(
         ErrorCodes.ALREADY_CANCELLED,
         `Booking ${reference} has already been cancelled.`
@@ -202,8 +233,7 @@ export class EventCatalog {
     }
 
     const tier = this.getTier(booking.eventId, booking.tierId);
-    booking.status = 'CANCELLED';
-    booking.cancelledAt = new Date().toISOString();
+    transitionBookingState(booking, BookingStates.CANCELLED);
     tier.seatsRemaining += booking.quantity;
 
     const nextInWaitlist = tier.waitlist.peek();

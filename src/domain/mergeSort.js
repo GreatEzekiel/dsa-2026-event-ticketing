@@ -47,6 +47,8 @@ export function mergeSort(items, compareFn) {
 export function getStartingPriceCents(event) {
   const tiers = event.tiers instanceof Map
     ? Array.from(event.tiers.values())
+    : Array.isArray(event.tiers)
+    ? event.tiers
     : Object.values(event.tiers || {});
 
   if (tiers.length === 0) return 0;
@@ -62,6 +64,8 @@ export function getStartingPriceCents(event) {
 export function getTotalSeatsRemaining(event) {
   const tiers = event.tiers instanceof Map
     ? Array.from(event.tiers.values())
+    : Array.isArray(event.tiers)
+    ? event.tiers
     : Object.values(event.tiers || {});
 
   let total = 0;

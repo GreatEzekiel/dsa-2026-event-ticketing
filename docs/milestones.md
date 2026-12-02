@@ -1,15 +1,19 @@
-# Combined Build 1 & Build 2 Milestones
+# Combined Builds 1, 2, 3 & 4 Milestones
 
-## Build 1: Domain Core in the Terminal & React Scaffold (`build-1`)
-- [x] `src/domain/errors.js`: Custom `DomainError` class with explicit codes (`SOLD_OUT`, `INVALID_QTY`, `INVALID_AMOUNT`, `NOT_FOUND`, `DUPLICATE_WAITLIST`, `ALREADY_CANCELLED`).
-- [x] `src/domain/ids.js` & `src/domain/browserIds.js`: Unique entity IDs and booking references (`TKT-XXXXXX`).
-- [x] `src/domain/waitlistQueue.js`: Singly-linked-list FIFO queue with O(1) `enqueue`, `dequeue`, and `peek`.
-- [x] `src/domain/inventory.js`: Whole-integer currency (`kobo`/`cents`), `TicketTier`, `EventCatalog`, capacity enforcement, cancellation seat restoration, and `Map`-backed O(1) lookup by reference.
-- [x] `scripts/demo.js`, `scripts/benchmark-lookup.js`, and `test/build1.test.js`.
+## Build 1: Domain Core (`build-1`)
+- [x] `src/domain/errors.js`, `src/domain/ids.js`, `src/domain/browserIds.js`, `src/domain/waitlistQueue.js`, `src/domain/inventory.js`
+- [x] `scripts/demo.js`, `scripts/benchmark-lookup.js`, `test/build1.test.js`
 
-## Build 2: Search, Sorting, User Stories & First Tests (`build-2`)
-- [x] `src/domain/mergeSort.js`: Custom divide-and-conquer Merge Sort with tie-preserving stability (`<=`) and pluggable comparators (`byDateAsc`, `byPriceAsc`, `byPriceDesc`, `bySeatsDesc`, `byTitleAsc`).
-- [x] `src/domain/search.js`: Pure `extractCities`, `filterEvents`, and `searchAndSortEvents` pipeline without mutating inputs.
-- [x] `docs/user-stories.md`: Role-based stories and acceptance criteria.
-- [x] `test/build2.test.js`: Automated `node:test` verification for sorting, stability, and filtering.
-- [x] Unified React.js + Vite + Tailwind CSS v4 frontend (`CatalogExplorerPage.jsx` + `BookingSandboxPage.jsx`).
+## Build 2: Search, Sorting & First Tests (`build-2`)
+- [x] `src/domain/mergeSort.js` (custom stable Merge Sort + comparators) and `src/domain/search.js`
+- [x] `docs/user-stories.md`, `test/build2.test.js`, `FilterBar.jsx`, `EventCard.jsx`, `CatalogExplorerPage.jsx`
+
+## Build 3: Architecture, State Machine & Server Skeleton (`build-3`)
+- [x] `src/domain/bookingStateMachine.js`, `src/components/StatusBadge.jsx`, `src/pages/StateMachinePage.jsx`, `test/build3.test.js`
+
+## Build 4: Working REST API (In Memory) (`build-4`)
+- [x] `server/src/repos/inMemoryRepositories.js`: Dependency-injected in-memory `EventRepository` and `BookingRepository`.
+- [x] `server/src/services/ticketingService.js`: `async/await` service orchestration for create event, publish event, search/sort events, book tickets (`PENDING`), mock payment (`CONFIRMED`), and cancel booking (`CANCELLED` + seat release).
+- [x] `server/src/routes/api.js` & `server/src/server.js`: REST endpoints (`GET /health`, `GET /api/events`, `POST /api/events`, `PATCH /api/events/:id/publish`, `POST /api/bookings`, `GET /api/bookings/:reference`, `POST /api/bookings/:reference/pay`, `POST /api/bookings/:reference/cancel`).
+- [x] `src/services/api.js`: Frontend REST API client with live API mode toggle in React UI.
+- [x] `test/build4.test.js`: Automated `node:test` integration tests for create, publish, search, book, mock pay, cancel, and error handling.

@@ -16,12 +16,17 @@ export function filterEvents(events, criteria = {}) {
     city = 'ALL',
     maxPriceCents = null,
     onlyAvailable = false,
+    onlyPublished = false,
   } = criteria;
 
   const normalizedQuery = String(query).trim().toLowerCase();
   const normalizedCity = String(city).trim().toLowerCase();
 
   return events.filter((event) => {
+    if (onlyPublished && event.published === false) {
+      return false;
+    }
+
     if (normalizedCity && normalizedCity !== 'all') {
       if (String(event.city || '').toLowerCase() !== normalizedCity) {
         return false;

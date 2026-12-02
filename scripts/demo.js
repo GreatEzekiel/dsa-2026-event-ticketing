@@ -1,91 +1,43 @@
-import { EventCatalog, formatMoney } from '../src/domain/inventory.js';
-import { createId, createBookingReference } from '../src/domain/ids.js';
-import { searchAndSortEvents } from '../src/domain/search.js';
+import { createSeededService } from '../server/src/server.js';
+import { formatMoney } from '../src/domain/inventory.js';
 
-const catalog = new EventCatalog({
-  idGenerator: createId,
-  refGenerator: createBookingReference,
+const service = await createSeededService();
+
+console.log('=== EventPulse.ng — Combined Builds 1–4 REST Service Demo ===\n');
+
+const created = await service.createEvent({
+  title: 'Port Harcourt Energy & Cloud Summit',
+  city: 'Port Harcourt',
+  venue: 'Aztech Arcum',
+  startsAt: '2026-12-22T10:00:00Z',
+  published: false,
+  tiers: [{ name: 'Pass', priceCents: 400000, capacity: 5 }],
 });
+console.log(`Created draft event: ${created.title} (published=${created.published})`);
 
-const e1 = catalog.createEvent({
-  title: 'Lagos Waterfront Jazz & Tech Mixer',
-  city: 'Lagos',
-  venue: 'Victoria Island Harbour Deck',
-  startsAt: '2026-12-18T18:00:00Z',
-  tiers: [{ name: 'VIP Front Row', priceCents: 1500000, capacity: 3 }],
-});
+const published = await service.publishEvent(created.id);
+console.log(`Published event: ${published.title} (published=${published.published})`);
 
-const e2 = catalog.createEvent({
-  title: 'Awka Innovation & SME Bootcamp',
-  city: 'Awka',
-  venue: 'Prof. Kenneth Dike E-Library Auditorium',
-  startsAt: '2026-12-06T11:00:00Z',
-  tiers: [{ name: 'Bootcamp', priceCents: 180000, capacity: 40 }],
-});
-
-const e3 = catalog.createEvent({
-  title: 'Abuja Policy & Fintech Forum',
-  city: 'Abuja',
-  venue: 'Transcorp Hilton Congress Hall',
-  startsAt: '2026-12-12T09:00:00Z',
-  tiers: [{ name: 'Standard Pass', priceCents: 750000, capacity: 25 }],
-});
-
-console.log('=== EventPulse.ng — Combined Build 1 + Build 2 Demo ===\n');
-
-const sorted = searchAndSortEvents(catalog.listEvents(), { onlyAvailable: true }, 'priceAsc');
-console.log('Available events sorted by price (Merge Sort):');
-for (const ev of sorted) {
-  const [firstTier] = Array.from(ev.tiers.values());
-  console.log(` - ${ev.title} (${ev.city}) -> ${formatMoney(firstTier.priceCents)}`);
+const sortedEvents = await service.searchEvents({ sort: 'priceAsc' });
+console.log('\nPublished events sorted by starting price:');
+for (const ev of sortedEvents) {
+  console.log(` - ${ev.title} (${ev.city}) -> ${formatMoney(ev.tiers[0].priceCents)}`);
 }
 
-const [vipTier] = Array.from(e1.tiers.values());
-const adaBooking = catalog.bookTickets({
-  eventId: e1.id,
-  tierId: vipTier.id,
+const tierId = published.tiers[0].id;
+const booking = await service.createBooking({
+  eventId: published.id,
+  tierId,
   attendeeName: 'Ada Okafor',
   attendeeEmail: 'ada@example.ng',
   quantity: 2,
 });
-console.log(`\nAda booked 2/3 VIP seats -> Ref: ${adaBooking.reference}, Seats left: ${vipTier.seatsRemaining}`);
+console.log(`\nBooked 2 seats -> Ref: ${booking.reference} | Status: ${booking.status}`);
 
-try {
-  catalog.bookTickets({
-    eventId: e1.id,
-    tierId: vipTier.id,
-    attendeeName: 'Bayo Adeyemi',
-    attendeeEmail: 'bayo@example.ng',
-    quantity: 2,
-  });
-} catch (err) {
-  console.log(`Bayo refused (${err.code}): ${err.message}`);
-}
+const paid = await service.payBookingMock(booking.reference, { cardLast4: '4242' });
+console.log(`Paid mock card -> Ref: ${paid.reference} | Status: ${paid.status}`);
 
-catalog.bookTickets({
-  eventId: e1.id,
-  tierId: vipTier.id,
-  attendeeName: 'Chinedu Eze',
-  attendeeEmail: 'chinedu@example.ng',
-  quantity: 1,
-});
-
-catalog.joinWaitlist({
-  eventId: e1.id,
-  tierId: vipTier.id,
-  attendeeName: 'Bayo Adeyemi',
-  attendeeEmail: 'bayo@example.ng',
-  desiredQuantity: 2,
-});
-catalog.joinWaitlist({
-  eventId: e1.id,
-  tierId: vipTier.id,
-  attendeeName: 'Zainab Bello',
-  attendeeEmail: 'zainab@example.ng',
-  desiredQuantity: 1,
-});
-
-const cancelled = catalog.cancelBooking(adaBooking.reference);
+const cancelled = await service.cancelBooking(booking.reference);
 console.log(
-  `Ada cancelled -> Seats left: ${cancelled.seatsRemaining} | Next in FIFO waitlist: ${cancelled.nextInWaitlist.attendeeName}`
+  `Cancelled -> Status: ${cancelled.booking.status} | Seats restored in tier: ${cancelled.seatsRemaining}`
 );
