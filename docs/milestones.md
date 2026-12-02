@@ -1,4 +1,4 @@
-# Combined Builds 1–8 Milestones
+# Combined Builds 1–9 Milestones
 
 ## Build 1: Domain Core (`build-1`)
 - [x] `src/domain/errors.js`, `src/domain/ids.js`, `src/domain/browserIds.js`, `src/domain/waitlistQueue.js`, `src/domain/inventory.js`
@@ -35,3 +35,14 @@
 - [x] Atomic stale pending-hold expiration and tier capacity/price updates.
 - [x] RFC-4180 booking and summary CSV exports.
 - [x] React expire, tier edit, and export controls + `test/build8.test.js`.
+
+## Build 9: Booking Receipts & Reference Lookup (`build-9`)
+- [x] Structured booking receipt payload with event, attendee, monetary, lifecycle, and timestamp details.
+- [x] Case-insensitive individual booking lookup and 404 handling.
+- [x] React receipt panel and promoted-hold confirmation controls.
+- [x] `test/build9.test.js` across PENDING, CONFIRMED, CHECKED_IN, CANCELLED, and REFUNDED receipts.
+
+## Authentication & Role Access
+- [x] SQLite `users` and `auth_sessions` migration with scrypt password hashing.
+- [x] Separate Attendee, Organizer, and Staff login flows.
+- [x] Staff/organizer backend API authorization and role-aware React controls.

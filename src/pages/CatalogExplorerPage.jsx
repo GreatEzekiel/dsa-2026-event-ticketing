@@ -17,6 +17,7 @@ export default function CatalogExplorerPage({
   onExpirePending,
   onExportBookingsCsv,
   onExportSummaryCsv,
+  currentUser,
 }) {
   const [query, setQuery] = useState('');
   const [city, setCity] = useState('ALL');
@@ -170,15 +171,24 @@ export default function CatalogExplorerPage({
     downloadCsv(csv, 'eventpulse-summary.csv');
   };
 
+  const isOrganizerOrStaff =
+    currentUser?.role === 'ORGANIZER' || currentUser?.role === 'STAFF';
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Event Catalog &amp; Organizer Actions</h1>
+          <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+            {isOrganizerOrStaff ? 'Event management' : 'Discover events'}
+          </p>
+          <h1 className="mt-1 text-2xl font-extrabold text-slate-950">
+            {isOrganizerOrStaff ? 'Event Catalog & Operations' : 'Find your next event'}
+          </h1>
           <p className="text-xs text-slate-600">
-            Search, filter, sort with Merge Sort, and create/publish SQLite-backed events.
+            Search by title, city, budget, availability, or date.
           </p>
         </div>
+        {isOrganizerOrStaff && (
         <button
           type="button"
           onClick={() => setShowCreateForm((prev) => !prev)}
@@ -186,9 +196,10 @@ export default function CatalogExplorerPage({
         >
           {showCreateForm ? 'Close Event Form' : '+ Create Event'}
         </button>
+        )}
       </div>
 
-      {showCreateForm && (
+      {showCreateForm && isOrganizerOrStaff && (
         <form
           onSubmit={handleCreateSubmit}
           className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4"
@@ -247,6 +258,7 @@ export default function CatalogExplorerPage({
         </form>
       )}
 
+      {isOrganizerOrStaff && (
       <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
           ['Gross Paid', formatMoney(fallbackSummary.grossPaidCents)],
@@ -264,9 +276,10 @@ export default function CatalogExplorerPage({
           </div>
         ))}
       </section>
+      )}
 
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        {typeof onExpirePending === 'function' && (
+        {typeof onExpirePending === 'function' && isOrganizerOrStaff && (
           <button
             type="button"
             onClick={() => onExpirePending(15)}
@@ -275,7 +288,7 @@ export default function CatalogExplorerPage({
             Expire Stale Holds
           </button>
         )}
-        {typeof onExportSummaryCsv === 'function' && (
+        {typeof onExportSummaryCsv === 'function' && isOrganizerOrStaff && (
           <button
             type="button"
             onClick={handleSummaryExport}
@@ -301,6 +314,7 @@ export default function CatalogExplorerPage({
         onReset={handleReset}
       />
 
+      {isOrganizerOrStaff && (
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-sm font-bold text-slate-900">Booking Search &amp; Refunds</h2>
@@ -321,7 +335,7 @@ export default function CatalogExplorerPage({
                 <option key={status} value={status}>{status}</option>
               ))}
             </select>
-            {typeof onExportBookingsCsv === 'function' && (
+            {typeof onExportBookingsCsv === 'function' && isOrganizerOrStaff && (
               <button
                 type="button"
                 onClick={handleBookingExport}
@@ -359,6 +373,7 @@ export default function CatalogExplorerPage({
           </div>
         )}
       </section>
+      )}
 
       {displayedEvents.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center space-y-2">
@@ -374,7 +389,7 @@ export default function CatalogExplorerPage({
               key={ev.id}
               event={ev}
               onInspectEvent={onInspectEvent}
-              onPublishEvent={onPublishEvent}
+              onPublishEvent={isOrganizerOrStaff ? onPublishEvent : null}
             />
           ))}
         </section>

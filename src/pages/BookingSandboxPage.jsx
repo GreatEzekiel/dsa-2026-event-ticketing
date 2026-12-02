@@ -20,6 +20,8 @@ export default function BookingSandboxPage({
   onCancelWaitlistEntry,
   onExpirePending,
   onUpdateTicketTier,
+  onGetBookingReceipt,
+  currentUser,
   feedback,
 }) {
   const event = events.find((e) => e.id === selectedEventId) || events[0];
@@ -37,6 +39,19 @@ export default function BookingSandboxPage({
   const [tierName, setTierName] = useState('');
   const [tierPriceNaira, setTierPriceNaira] = useState('');
   const [tierCapacity, setTierCapacity] = useState('');
+  const [selectedReceipt, setSelectedReceipt] = useState(null);
+  const [receiptError, setReceiptError] = useState('');
+  const isStaffOrOrganizer =
+    currentUser?.role === 'STAFF' || currentUser?.role === 'ORGANIZER';
+  const isStaff = currentUser?.role === 'STAFF';
+  const visibleBookings =
+    currentUser?.role === 'ATTENDEE'
+      ? bookings.filter(
+          (booking) =>
+            String(booking.attendeeEmail).toLowerCase() ===
+            String(currentUser.email).toLowerCase()
+        )
+      : bookings;
 
   if (!event) {
     return (
@@ -70,6 +85,18 @@ export default function BookingSandboxPage({
       attendeeEmail: attendeeEmail.trim(),
       quantity: Number(quantity),
     });
+  };
+
+  const handleOpenReceipt = async (reference) => {
+    setReceiptError('');
+    try {
+      if (typeof onGetBookingReceipt !== 'function') return;
+      const receipt = await onGetBookingReceipt(reference);
+      setSelectedReceipt(receipt);
+    } catch (err) {
+      setReceiptError(err.message || 'Unable to load receipt.');
+      setSelectedReceipt(null);
+    }
   };
 
   const alertStyles = {
@@ -106,7 +133,7 @@ export default function BookingSandboxPage({
           <p className="font-semibold text-slate-900">{event.venue}</p>
           <p>Book, pay, check in CONFIRMED guests, release seats &amp; promote FIFO waitlist.</p>
         </div>
-        {typeof onExpirePending === 'function' && (
+        {typeof onExpirePending === 'function' && isStaffOrOrganizer && (
           <div className="flex items-center gap-2">
             <input
               type="number"
@@ -133,6 +160,61 @@ export default function BookingSandboxPage({
         </div>
       )}
 
+      {(selectedReceipt || receiptError) && (
+        <aside className="rounded-2xl border border-indigo-200 bg-indigo-50 p-5 shadow-sm" aria-label="Booking receipt">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h3 className="text-lg font-bold text-slate-900">Ticket Receipt / Pass</h3>
+              {receiptError && (
+                <p className="mt-2 text-sm font-semibold text-rose-700">{receiptError}</p>
+              )}
+              {selectedReceipt && (
+                <p className="mt-1 font-mono text-sm font-bold text-indigo-700">
+                  {selectedReceipt.reference}
+                </p>
+              )}
+            </div>
+            {selectedReceipt && (
+              <button
+                type="button"
+                onClick={() => setSelectedReceipt(null)}
+                className="rounded-lg border border-indigo-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-indigo-100 cursor-pointer"
+              >
+                Close
+              </button>
+            )}
+          </div>
+          {selectedReceipt && (
+            <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+              {[
+                ['Event', selectedReceipt.eventTitle],
+                ['City', selectedReceipt.city],
+                ['Venue', selectedReceipt.venue],
+                ['Starts At', selectedReceipt.startsAt],
+                ['Tier', selectedReceipt.tierName],
+                ['Attendee', selectedReceipt.attendeeName],
+                ['Attendee Email', selectedReceipt.attendeeEmail],
+                ['Quantity', selectedReceipt.quantity],
+                ['Unit Price', `${selectedReceipt.unitPriceCents} kobo — ${selectedReceipt.unitPriceDisplay}`],
+                ['Total', `${selectedReceipt.totalCents} kobo — ${selectedReceipt.totalDisplay}`],
+                ['Status', selectedReceipt.status],
+                ['Created At', selectedReceipt.createdAt],
+                ['Confirmed At', selectedReceipt.confirmedAt || '—'],
+                ['Checked In At', selectedReceipt.checkedInAt || '—'],
+                ['Cancelled At', selectedReceipt.cancelledAt || '—'],
+                ['Refunded At', selectedReceipt.refundedAt || '—'],
+                ['Expired At', selectedReceipt.expiredAt || '—'],
+              ].map(([label, value]) => (
+                <div key={label} className="rounded-lg border border-indigo-100 bg-white px-3 py-2">
+                  <dt className="text-xs font-semibold uppercase text-slate-500">{label}</dt>
+                  <dd className="mt-1 break-words font-medium text-slate-900">{String(value)}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </aside>
+      )}
+
       <div className="grid gap-4 sm:grid-cols-2">
         {tiers.map((tier) => (
           <div
@@ -153,7 +235,7 @@ export default function BookingSandboxPage({
         ))}
       </div>
 
-      {typeof onUpdateTicketTier === 'function' && activeTier && (
+      {typeof onUpdateTicketTier === 'function' && activeTier && isStaffOrOrganizer && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -263,7 +345,7 @@ export default function BookingSandboxPage({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-bold text-slate-900">FIFO Waitlist &amp; Seat Release</h3>
             <div className="flex flex-wrap gap-2">
-              {typeof onReleaseAndPromote === 'function' && (
+              {typeof onReleaseAndPromote === 'function' && isStaffOrOrganizer && (
                 <button
                   type="button"
                   onClick={() => onReleaseAndPromote(event.id, activeTier.id, 1, true)}
@@ -272,7 +354,7 @@ export default function BookingSandboxPage({
                   Release 1 Seat &amp; Auto-Promote
                 </button>
               )}
-              {typeof onPromoteNext === 'function' && (
+              {typeof onPromoteNext === 'function' && isStaffOrOrganizer && (
                 <button
                   type="button"
                   onClick={() => onPromoteNext(event.id, activeTier.id)}
@@ -315,9 +397,9 @@ export default function BookingSandboxPage({
         </div>
       </div>
 
-      {bookings.length > 0 && (
+      {visibleBookings.length > 0 && (
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm overflow-x-auto">
-          <h3 className="font-bold text-slate-900 mb-3">Bookings ({bookings.length})</h3>
+          <h3 className="font-bold text-slate-900 mb-3">Bookings ({visibleBookings.length})</h3>
           <table className="w-full text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
@@ -329,7 +411,7 @@ export default function BookingSandboxPage({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {bookings.map((b) => (
+              {visibleBookings.map((b) => (
                 <tr key={b.id || b.reference}>
                   <td className="py-2.5 pr-4 font-mono font-semibold">{b.reference}</td>
                   <td className="py-2.5 pr-4">{b.attendeeName}</td>
@@ -344,10 +426,10 @@ export default function BookingSandboxPage({
                         onClick={() => onPayMock(b.reference)}
                         className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-500 cursor-pointer"
                       >
-                        Pay (Mock)
+                        Confirm Hold / Pay
                       </button>
                     )}
-                    {b.status === BookingStates.CONFIRMED && typeof onCheckIn === 'function' && (
+                    {b.status === BookingStates.CONFIRMED && typeof onCheckIn === 'function' && isStaff && (
                       <button
                         type="button"
                         onClick={() => onCheckIn(b.reference)}
@@ -365,7 +447,7 @@ export default function BookingSandboxPage({
                         Cancel
                       </button>
                     )}
-                    {b.status === BookingStates.CANCELLED && typeof onRefundBooking === 'function' && (
+                    {b.status === BookingStates.CANCELLED && typeof onRefundBooking === 'function' && isStaffOrOrganizer && (
                       <button
                         type="button"
                         onClick={() => onRefundBooking(b.reference)}
@@ -374,6 +456,13 @@ export default function BookingSandboxPage({
                         Refund
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => handleOpenReceipt(b.reference)}
+                      className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                    >
+                      Receipt
+                    </button>
                   </td>
                 </tr>
               ))}

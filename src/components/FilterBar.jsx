@@ -18,7 +18,7 @@ export default function FilterBar({
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-bold uppercase tracking-wider text-slate-700">
-          Search, Filter &amp; Stable Merge Sort
+          Search &amp; filter events
         </h2>
         <button
           type="button"

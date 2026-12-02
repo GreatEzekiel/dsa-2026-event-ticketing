@@ -15,6 +15,7 @@ import {
 } from './repos/sqliteRepositories.js';
 import { TicketingService } from './services/ticketingService.js';
 import { handleApiRequest } from './routes/api.js';
+import { AuthService } from './auth/AuthService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -37,7 +38,7 @@ export function sendJson(res, statusCode, payload) {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET,POST,PATCH,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Content-Length': Buffer.byteLength(body),
   });
   res.end(body);
@@ -69,6 +70,10 @@ export async function createSqliteService(dbPath = process.env.SQLITE_DB_PATH ||
   const eventRepo = new SqliteEventRepository(db);
   const bookingRepo = new SqliteBookingRepository(db);
   const waitlistRepo = new SqliteWaitlistRepository(db);
+  const authService = new AuthService(db, {
+    allowLegacyWithoutAuth: dbPath === ':memory:',
+  });
+  await authService.ensureDemoUsers();
   const service = new TicketingService({
     eventRepo,
     bookingRepo,
@@ -116,7 +121,7 @@ export async function createSqliteService(dbPath = process.env.SQLITE_DB_PATH ||
     });
   }
 
-  return { service, db };
+  return { service, db, authService };
 }
 
 export function createAppServer({
@@ -126,10 +131,12 @@ export function createAppServer({
   startedAt = Date.now(),
 } = {}) {
   let dbInstance = null;
+  let authServiceInstance = null;
   const servicePromise = service
     ? Promise.resolve(service)
     : createSqliteService(dbPath).then((res) => {
         dbInstance = res.db;
+        authServiceInstance = res.authService;
         return res.service;
       });
 
@@ -138,7 +145,7 @@ export function createAppServer({
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET,POST,PATCH,OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
       });
       res.end();
       return;
@@ -151,7 +158,7 @@ export function createAppServer({
       sendJson(res, 200, {
         status: 'ok',
         service: 'eventpulse-sqlite-api',
-        build: 'build-8',
+        build: 'build-9',
         storage: 'sqlite',
         uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
       });
@@ -166,6 +173,7 @@ export function createAppServer({
         pathname,
         searchParams: reqUrl.searchParams,
         service: resolvedService,
+        authService: authServiceInstance,
         sendJson,
       });
       if (handled) return;
@@ -205,7 +213,7 @@ if (isDirectRun) {
   });
   server.listen(port, host, () => {
     console.log(
-      `EventPulse Build 8 SQLite API listening at http://${host}:${port} (db: ${
+      `EventPulse Build 9 SQLite API listening at http://${host}:${port} (db: ${
         process.env.SQLITE_DB_PATH || 'data/eventpulse.sqlite'
       })`
     );

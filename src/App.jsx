@@ -7,6 +7,8 @@ import { EventCatalog, formatMoney } from './domain/inventory.js';
 import { createBrowserId, createBrowserBookingReference } from './domain/browserIds.js';
 import { serializeEvent } from '../server/src/repos/inMemoryRepositories.js';
 import { createApiClient } from './services/api.js';
+import LoginPage from './pages/LoginPage.jsx';
+import LandingPage from './pages/LandingPage.jsx';
 
 function createLocalCatalog() {
   const catalog = new EventCatalog({
@@ -70,17 +72,53 @@ export default function App() {
   const [apiWaitlist, setApiWaitlist] = useState([]);
   const [summary, setSummary] = useState(null);
   const [feedback, setFeedback] = useState(null);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [authResolved, setAuthResolved] = useState(false);
+  const [showLogin, setShowLogin] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .getCurrentUser()
+      .then((user) => {
+        if (active) setCurrentUser(user);
+      })
+      .finally(() => {
+        if (active) setAuthResolved(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiClient]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    if (currentUser.role === 'ATTENDEE') {
+      setActiveView('catalog');
+    } else if (currentUser.role === 'STAFF') {
+      setActiveView('sandbox');
+    } else {
+      setActiveView('catalog');
+    }
+  }, [currentUser]);
 
   const syncFromSqliteApi = useCallback(async (targetEventId = null) => {
     try {
-      const [evList, bList, summaryData] = await Promise.all([
+      const [evList, bList] = await Promise.all([
         apiClient.listEvents({ includeUnpublished: true }),
         apiClient.listBookings(),
-        apiClient.getSummary(),
       ]);
       setApiEvents(evList);
       setApiBookings(bList);
-      setSummary(summaryData);
+      if (currentUser?.role === 'ORGANIZER' || currentUser?.role === 'STAFF') {
+        try {
+          setSummary(await apiClient.getSummary());
+        } catch {
+          setSummary(null);
+        }
+      } else {
+        setSummary(null);
+      }
 
       const activeEv =
         evList.find((e) => e.id === (targetEventId || selectedEventId)) || evList[0];
@@ -97,7 +135,7 @@ export default function App() {
         text: `SQLite API (:5001) not running yet (${err.message}). Start with: npm run server — or toggle Browser Sandbox.`,
       });
     }
-  }, [apiClient, selectedEventId]);
+  }, [apiClient, selectedEventId, currentUser]);
 
   useEffect(() => {
     if (sqliteMode) {
@@ -445,6 +483,41 @@ export default function App() {
     }
   };
 
+  const handleGetBookingReceipt = async (reference) => {
+    if (sqliteMode) {
+      return apiClient.getBookingReceipt(reference);
+    }
+    const booking = bookings.find(
+      (item) => item.reference.toUpperCase() === String(reference).trim().toUpperCase()
+    );
+    if (!booking) {
+      throw new Error(`Booking not found for reference: ${reference}`);
+    }
+    const event = events.find((item) => item.id === booking.eventId);
+    return {
+      reference: booking.reference,
+      eventTitle: booking.eventTitle || event?.title || '',
+      city: event?.city || '',
+      venue: event?.venue || '',
+      startsAt: event?.startsAt || '',
+      tierName: booking.tierName || '',
+      attendeeName: booking.attendeeName,
+      attendeeEmail: booking.attendeeEmail,
+      quantity: booking.quantity,
+      unitPriceCents: booking.unitPriceCents,
+      totalCents: booking.totalCents,
+      unitPriceDisplay: formatMoney(booking.unitPriceCents),
+      totalDisplay: formatMoney(booking.totalCents),
+      status: booking.status,
+      createdAt: booking.createdAt,
+      confirmedAt: booking.confirmedAt || null,
+      checkedInAt: booking.checkedInAt || null,
+      cancelledAt: booking.cancelledAt || null,
+      refundedAt: booking.refundedAt || null,
+      expiredAt: booking.expiredAt || null,
+    };
+  };
+
   const handleTransition = async (reference, nextState) => {
     try {
       if (sqliteMode && nextState === 'CONFIRMED') {
@@ -478,8 +551,37 @@ export default function App() {
     }
   };
 
+  const handleLogout = async () => {
+    await apiClient.logout();
+    setCurrentUser(null);
+    setApiEvents([]);
+    setApiBookings([]);
+    setSummary(null);
+    setShowLogin(false);
+  };
+
+  if (!authResolved) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-950 text-sm text-slate-300">
+        Loading EventPulse...
+      </div>
+    );
+  }
+  if (!currentUser) {
+    if (!showLogin) {
+      return <LandingPage onOpenLogin={() => setShowLogin(true)} />;
+    }
+    return (
+      <LoginPage
+        apiClient={apiClient}
+        onAuthenticated={(user) => setCurrentUser(user)}
+        onBack={() => setShowLogin(false)}
+      />
+    );
+  }
+
   return (
-    <div className="min-h-screen flex flex-col bg-slate-100 text-slate-900">
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
       <Navbar
         activeView={activeView}
         setActiveView={setActiveView}
@@ -487,9 +589,28 @@ export default function App() {
         filteredCount={filteredCount ?? events.length}
         sqliteMode={sqliteMode}
         onToggleSqliteMode={handleToggleSqliteMode}
+        currentUser={currentUser}
+        onLogout={handleLogout}
       />
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-8 space-y-6">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-8 space-y-6">
+        <section className="flex flex-wrap items-end justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
+              {currentUser.role} workspace
+            </p>
+            <h1 className="mt-1 text-xl font-bold text-slate-950">
+              {currentUser.role === 'ATTENDEE'
+                ? 'Discover events and manage your tickets'
+                : currentUser.role === 'ORGANIZER'
+                  ? 'Manage events, sales, and operations'
+                  : 'Check-in and backend operations'}
+            </h1>
+          </div>
+          <p className="text-sm text-slate-500">
+            Signed in as <strong className="text-slate-800">{currentUser.name}</strong>
+          </p>
+        </section>
         {activeView === 'catalog' && (
           <CatalogExplorerPage
             events={events}
@@ -503,6 +624,7 @@ export default function App() {
             onExpirePending={handleExpirePending}
             onExportBookingsCsv={(options) => apiClient.exportBookingsCsv(options)}
             onExportSummaryCsv={() => apiClient.exportSummaryCsv()}
+            currentUser={currentUser}
           />
         )}
 
@@ -527,6 +649,8 @@ export default function App() {
             onCancelWaitlistEntry={handleCancelWaitlistEntry}
             onExpirePending={handleExpirePending}
             onUpdateTicketTier={handleUpdateTicketTier}
+            onGetBookingReceipt={handleGetBookingReceipt}
+            currentUser={currentUser}
             feedback={feedback}
           />
         )}
@@ -537,7 +661,7 @@ export default function App() {
       </main>
 
       <footer className="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-500">
-        EventPulse.ng &bull; Builds 1–8 Combined &bull; SQLite + React.js + Vite + Tailwind CSS v4
+        EventPulse.ng &bull; Builds 1–9 Combined &bull; SQLite + React.js + Vite + Tailwind CSS v4
       </footer>
     </div>
   );

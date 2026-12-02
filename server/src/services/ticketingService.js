@@ -3,7 +3,7 @@
  */
 
 import { DomainError, ErrorCodes } from '../../../src/domain/errors.js';
-import { TicketTier } from '../../../src/domain/inventory.js';
+import { TicketTier, formatMoney } from '../../../src/domain/inventory.js';
 import { BookingStates, transitionBookingState } from '../../../src/domain/bookingStateMachine.js';
 import { searchAndSortEvents } from '../../../src/domain/search.js';
 import { serializeEvent } from '../repos/inMemoryRepositories.js';
@@ -203,7 +203,58 @@ export class TicketingService {
   }
 
   async getBooking(reference) {
-    return this.bookingRepo.findByReference(reference);
+    const normalized = String(reference || '').trim().toUpperCase();
+    if (!normalized) {
+      throw new DomainError(
+        ErrorCodes.NOT_FOUND,
+        'Booking reference is required.',
+        { reference }
+      );
+    }
+    const booking = await this.bookingRepo.findByReference(normalized);
+    if (!booking) {
+      throw new DomainError(
+        ErrorCodes.NOT_FOUND,
+        `Booking not found for reference: ${normalized}`,
+        { reference: normalized }
+      );
+    }
+    return booking;
+  }
+
+  async getBookingReceipt(reference) {
+    const booking = await this.getBooking(reference);
+    let event = null;
+    try {
+      event = await this.eventRepo.findById(booking.eventId);
+    } catch (err) {
+      if (err.code !== ErrorCodes.NOT_FOUND) throw err;
+    }
+
+    const unitPriceCents = Number(booking.unitPriceCents);
+    const totalCents = Number(booking.totalCents);
+    return {
+      reference: booking.reference,
+      eventTitle: booking.eventTitle || event?.title || '',
+      city: event?.city || '',
+      venue: event?.venue || '',
+      startsAt: event?.startsAt || '',
+      tierName: booking.tierName || '',
+      attendeeName: booking.attendeeName,
+      attendeeEmail: booking.attendeeEmail,
+      quantity: Number(booking.quantity),
+      unitPriceCents,
+      totalCents,
+      unitPriceDisplay: formatMoney(unitPriceCents),
+      totalDisplay: formatMoney(totalCents),
+      status: booking.status,
+      createdAt: booking.createdAt,
+      confirmedAt: booking.confirmedAt || null,
+      checkedInAt: booking.checkedInAt || null,
+      cancelledAt: booking.cancelledAt || null,
+      refundedAt: booking.refundedAt || null,
+      expiredAt: booking.expiredAt || null,
+    };
   }
 
   async listBookings() {

@@ -37,3 +37,7 @@
 ## Build 8 — Pending Hold Expiration, Tier Updates & CSV Export
 - **Prompt Asked:** Add migration v4, stale pending-hold expiration with atomic seat restoration, safe tier price/capacity updates, CSV exports, REST routes, React controls, and tests.
 - **What Came Back:** Migration v4, atomic expiration/tier repository operations, service CSV serializers, export routes/API client methods, organizer UI controls, and `test/build8.test.js`.
+
+## Build 9 — Booking Receipts & Reference Lookup
+- **Prompt Asked:** Add complete booking receipt payloads, case-insensitive lookup, React receipt controls, and lifecycle receipt tests.
+- **What Came Back:** `getBookingReceipt`, receipt REST route/API client method, receipt/pass panel in the booking sandbox, and `test/build9.test.js`.

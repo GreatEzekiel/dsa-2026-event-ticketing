@@ -7,72 +7,101 @@ export default function Navbar({
   filteredCount,
   sqliteMode,
   onToggleSqliteMode,
+  currentUser,
+  onLogout,
 }) {
+  const role = currentUser?.role;
+  const roleStyles = {
+    ATTENDEE: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+    ORGANIZER: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+    STAFF: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
+  };
+
+  const navButton = (view, label) => (
+    <button
+      type="button"
+      onClick={() => setActiveView(view)}
+      className={`rounded-lg px-3 py-2 text-xs font-semibold transition cursor-pointer ${
+        activeView === view
+          ? 'bg-emerald-500 text-slate-950'
+          : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+      }`}
+    >
+      {label}
+    </button>
+  );
+
   return (
-    <header className="bg-slate-900 text-white border-b border-slate-800">
-      <div className="max-w-6xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-4">
+    <header className="border-b border-slate-200 bg-white">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3">
         <div className="flex items-center gap-3">
-          <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500 text-slate-950 font-extrabold text-sm">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-950 text-sm font-extrabold text-emerald-400">
             EP
           </span>
           <div>
-            <span className="font-bold text-lg tracking-tight">EventPulse.ng</span>
-            <span className="ml-2 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
-              Book • Event • Check-In
-            </span>
+            <p className="text-base font-bold text-slate-950">EventPulse.ng</p>
+            <p className="text-xs text-slate-500">
+              {role === 'ATTENDEE'
+                ? 'Attendee Portal'
+                : role === 'ORGANIZER'
+                  ? 'Organizer Console'
+                  : 'Staff Operations'}
+            </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-sm">
+        <nav className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1">
+          {role === 'ATTENDEE' && (
+            <>
+              {navButton('catalog', 'Discover Events')}
+              {navButton('sandbox', 'My Tickets')}
+            </>
+          )}
+          {role === 'ORGANIZER' && (
+            <>
+              {navButton('catalog', 'Overview')}
+              {navButton('sandbox', 'Operations')}
+              {navButton('states', 'Lifecycle')}
+            </>
+          )}
+          {role === 'STAFF' && (
+            <>
+              {navButton('sandbox', 'Check-In Desk')}
+              {navButton('catalog', 'Backend Control')}
+              {navButton('states', 'Booking Status')}
+            </>
+          )}
+        </nav>
+
+        <div className="flex items-center gap-2">
+          <span className="hidden text-xs text-slate-500 md:inline">
+            {filteredCount} / {totalCount} events
+          </span>
           <button
             type="button"
             onClick={onToggleSqliteMode}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold border transition cursor-pointer ${
+            className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
               sqliteMode
-                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
-                : 'bg-slate-800 text-slate-300 border-slate-700'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                : 'border-slate-200 bg-slate-50 text-slate-600'
             }`}
           >
-            {sqliteMode ? 'SQLite API (:5001)' : 'Browser Sandbox'}
+            {sqliteMode ? 'SQLite Live' : 'Sandbox'}
           </button>
-
-          <span className="hidden md:inline-block rounded-lg bg-slate-800 px-3 py-1.5 text-xs text-slate-300">
-            <strong className="text-white">{filteredCount}</strong> / {totalCount} events
-          </span>
-
-          <button
-            type="button"
-            onClick={() => setActiveView('catalog')}
-            className={`px-3 py-1.5 rounded-lg font-medium transition cursor-pointer ${
-              activeView === 'catalog'
-                ? 'bg-emerald-500 text-slate-950 font-semibold'
-                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-            }`}
-          >
-            Catalog
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveView('sandbox')}
-            className={`px-3 py-1.5 rounded-lg font-medium transition cursor-pointer ${
-              activeView === 'sandbox'
-                ? 'bg-emerald-500 text-slate-950 font-semibold'
-                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-            }`}
-          >
-            Book, Waitlist &amp; Check-In (B6)
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveView('states')}
-            className={`px-3 py-1.5 rounded-lg font-medium transition cursor-pointer ${
-              activeView === 'states'
-                ? 'bg-emerald-500 text-slate-950 font-semibold'
-                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-            }`}
-          >
-            State Machine
-          </button>
+          {currentUser && (
+            <div className="flex items-center gap-2">
+              <span className={`hidden rounded-lg border px-2.5 py-2 text-xs font-bold sm:inline ${roleStyles[role] || ''}`}>
+                {role}
+              </span>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                Logout
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </header>
