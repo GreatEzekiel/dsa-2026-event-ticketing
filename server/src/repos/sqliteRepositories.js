@@ -1,5 +1,7 @@
 /**
- * Build 5 — SQLite Repository Implementations & Atomic Transactions
+ * Build 5 + Build 6 — SQLite Repositories & Transactional Operations
+ * Supports events, ticket_tiers, bookings (including check-in), waitlist_entries,
+ * seat release, and FIFO waitlist promotion.
  */
 
 import { DomainError, ErrorCodes } from '../../../src/domain/errors.js';
@@ -17,7 +19,7 @@ function hydrateEventRows(db, eventRows) {
   const waitlistCountStmt = db.prepare(`
     SELECT COUNT(*) AS cnt
     FROM waitlist_entries
-    WHERE tier_id = ?
+    WHERE tier_id = ? AND status = 'WAITING'
   `);
 
   return eventRows.map((row) => {
@@ -68,6 +70,23 @@ function hydrateBookingRow(row) {
     updatedAt: row.updated_at,
     confirmedAt: row.confirmed_at || undefined,
     cancelledAt: row.cancelled_at || undefined,
+    checkedInAt: row.checked_in_at || undefined,
+  };
+}
+
+function hydrateWaitlistRow(row, position = null) {
+  return {
+    id: row.id,
+    eventId: row.event_id,
+    tierId: row.tier_id,
+    attendeeName: row.attendee_name,
+    attendeeEmail: row.attendee_email,
+    desiredQuantity: Number(row.desired_quantity),
+    status: row.status,
+    promotedBookingRef: row.promoted_booking_ref || null,
+    joinedAt: row.joined_at,
+    promotedAt: row.promoted_at || null,
+    ...(position !== null ? { position } : {}),
   };
 }
 
@@ -170,14 +189,15 @@ export class SqliteBookingRepository {
       INSERT INTO bookings (
         id, reference, event_id, event_title, tier_id, tier_name,
         attendee_name, attendee_email, quantity, unit_price_cents, total_cents,
-        status, payment_json, created_at, updated_at, confirmed_at, cancelled_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        status, payment_json, created_at, updated_at, confirmed_at, cancelled_at, checked_in_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(reference) DO UPDATE SET
         status = excluded.status,
         payment_json = excluded.payment_json,
         updated_at = excluded.updated_at,
         confirmed_at = excluded.confirmed_at,
-        cancelled_at = excluded.cancelled_at
+        cancelled_at = excluded.cancelled_at,
+        checked_in_at = excluded.checked_in_at
     `);
 
     stmt.run(
@@ -197,7 +217,8 @@ export class SqliteBookingRepository {
       booking.createdAt,
       booking.updatedAt,
       booking.confirmedAt || null,
-      booking.cancelledAt || null
+      booking.cancelledAt || null,
+      booking.checkedInAt || null
     );
 
     return this.findByReference(booking.reference);
@@ -226,10 +247,6 @@ export class SqliteBookingRepository {
     return rows.map(hydrateBookingRow);
   }
 
-  /**
-   * Atomic SQLite transaction: verifies published event & tier availability,
-   * decrements seats_remaining, and inserts the PENDING booking row.
-   */
   async createBookingTransactional({
     bookingId,
     reference,
@@ -295,8 +312,8 @@ export class SqliteBookingRepository {
           INSERT INTO bookings (
             id, reference, event_id, event_title, tier_id, tier_name,
             attendee_name, attendee_email, quantity, unit_price_cents, total_cents,
-            status, payment_json, created_at, updated_at, confirmed_at, cancelled_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, NULL)
+            status, payment_json, created_at, updated_at, confirmed_at, cancelled_at, checked_in_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, NULL, NULL)
         `)
         .run(
           bookingId,
@@ -327,9 +344,6 @@ export class SqliteBookingRepository {
     }
   }
 
-  /**
-   * Atomic SQLite transaction: marks booking CANCELLED and restores seats_remaining.
-   */
   async cancelBookingTransactional(reference, nowIso) {
     this.db.exec('BEGIN IMMEDIATE');
     try {
@@ -376,6 +390,252 @@ export class SqliteBookingRepository {
       return {
         booking: updatedBooking,
         seatsRemaining: Number(updatedTier?.seats_remaining ?? 0),
+      };
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      throw err;
+    }
+  }
+}
+
+export class SqliteWaitlistRepository {
+  constructor(db) {
+    this.db = db;
+  }
+
+  async enqueueWaitlist({ id, eventId, tierId, attendeeName, attendeeEmail, desiredQuantity, joinedAt }) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const eventRow = this.db.prepare('SELECT id FROM events WHERE id = ?').get(eventId);
+      if (!eventRow) {
+        throw new DomainError(ErrorCodes.NOT_FOUND, `Event not found: ${eventId}`, { eventId });
+      }
+
+      const tierRow = this.db
+        .prepare('SELECT id FROM ticket_tiers WHERE id = ? AND event_id = ?')
+        .get(tierId, eventId);
+      if (!tierRow) {
+        throw new DomainError(ErrorCodes.NOT_FOUND, `Ticket tier not found: ${tierId}`, {
+          eventId,
+          tierId,
+        });
+      }
+
+      const dup = this.db
+        .prepare(
+          `SELECT id FROM waitlist_entries
+           WHERE tier_id = ? AND lower(attendee_email) = lower(?) AND status = 'WAITING'`
+        )
+        .get(tierId, attendeeEmail);
+      if (dup) {
+        throw new DomainError(
+          ErrorCodes.DUPLICATE_WAITLIST,
+          `${attendeeEmail} is already waiting on this tier.`
+        );
+      }
+
+      this.db
+        .prepare(`
+          INSERT INTO waitlist_entries (
+            id, event_id, tier_id, attendee_name, attendee_email, desired_quantity, status, joined_at
+          ) VALUES (?, ?, ?, ?, ?, ?, 'WAITING', ?)
+        `)
+        .run(id, eventId, tierId, attendeeName, attendeeEmail, desiredQuantity, joinedAt);
+
+      const waitingRows = this.db
+        .prepare(
+          `SELECT * FROM waitlist_entries
+           WHERE tier_id = ? AND status = 'WAITING'
+           ORDER BY joined_at ASC, rowid ASC`
+        )
+        .all(tierId);
+
+      const idx = waitingRows.findIndex((r) => r.id === id);
+      const entry = hydrateWaitlistRow(waitingRows[idx], idx + 1);
+      this.db.exec('COMMIT');
+      return { entry, position: idx + 1 };
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      throw err;
+    }
+  }
+
+  async listWaitlist(eventId, tierId) {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM waitlist_entries
+         WHERE event_id = ? AND tier_id = ? AND status = 'WAITING'
+         ORDER BY joined_at ASC, rowid ASC`
+      )
+      .all(eventId, tierId);
+
+    return rows.map((row, index) => hydrateWaitlistRow(row, index + 1));
+  }
+
+  /**
+   * Build 6 — Organizer releases additional seats into a tier (capped at capacity).
+   */
+  async releaseSeatsTransactional(eventId, tierId, seatsToRelease) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const tierRow = this.db
+        .prepare('SELECT id, event_id, name, capacity, seats_remaining FROM ticket_tiers WHERE id = ? AND event_id = ?')
+        .get(tierId, eventId);
+      if (!tierRow) {
+        throw new DomainError(ErrorCodes.NOT_FOUND, `Ticket tier not found: ${tierId}`, {
+          eventId,
+          tierId,
+        });
+      }
+
+      const cap = Number(tierRow.capacity);
+      const current = Number(tierRow.seats_remaining);
+      const nextSeats = Math.min(cap, current + seatsToRelease);
+
+      this.db
+        .prepare('UPDATE ticket_tiers SET seats_remaining = ? WHERE id = ?')
+        .run(nextSeats, tierId);
+
+      this.db.exec('COMMIT');
+      return {
+        eventId,
+        tierId,
+        tierName: tierRow.name,
+        seatsRemaining: nextSeats,
+        capacity: cap,
+      };
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // ignore
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Build 6 — Atomically promotes the earliest WAITING entry in FIFO order
+   * into a PENDING booking if enough seats are available in the tier.
+   */
+  async promoteNextFromWaitlistTransactional({
+    eventId,
+    tierId,
+    bookingIdGenerator,
+    refGenerator,
+    nowIso,
+  }) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const eventRow = this.db
+        .prepare('SELECT id, title, published FROM events WHERE id = ?')
+        .get(eventId);
+      if (!eventRow) {
+        throw new DomainError(ErrorCodes.NOT_FOUND, `Event not found: ${eventId}`, { eventId });
+      }
+
+      const tierRow = this.db
+        .prepare('SELECT id, name, price_cents, seats_remaining FROM ticket_tiers WHERE id = ? AND event_id = ?')
+        .get(tierId, eventId);
+      if (!tierRow) {
+        throw new DomainError(ErrorCodes.NOT_FOUND, `Ticket tier not found: ${tierId}`, {
+          eventId,
+          tierId,
+        });
+      }
+
+      const nextRow = this.db
+        .prepare(
+          `SELECT * FROM waitlist_entries
+           WHERE event_id = ? AND tier_id = ? AND status = 'WAITING'
+           ORDER BY joined_at ASC, rowid ASC
+           LIMIT 1`
+        )
+        .get(eventId, tierId);
+
+      if (!nextRow) {
+        throw new DomainError(
+          ErrorCodes.NOT_FOUND,
+          'No waiting attendees in the queue to promote.',
+          { eventId, tierId }
+        );
+      }
+
+      const desiredQty = Number(nextRow.desired_quantity);
+      const remaining = Number(tierRow.seats_remaining);
+      if (remaining < desiredQty) {
+        throw new DomainError(
+          ErrorCodes.NO_SEATS_AVAILABLE,
+          `Not enough available seats (${remaining}) to promote waitlist entry requiring ${desiredQty} seat(s).`,
+          { eventId, tierId, desiredQuantity: desiredQty, seatsRemaining: remaining }
+        );
+      }
+
+      const nextSeats = remaining - desiredQty;
+      this.db
+        .prepare('UPDATE ticket_tiers SET seats_remaining = ? WHERE id = ?')
+        .run(nextSeats, tierId);
+
+      const bookingId = bookingIdGenerator('bkg');
+      const reference = refGenerator();
+      const unitPriceCents = Number(tierRow.price_cents);
+      const totalCents = unitPriceCents * desiredQty;
+
+      this.db
+        .prepare(`
+          INSERT INTO bookings (
+            id, reference, event_id, event_title, tier_id, tier_name,
+            attendee_name, attendee_email, quantity, unit_price_cents, total_cents,
+            status, payment_json, created_at, updated_at, confirmed_at, cancelled_at, checked_in_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, NULL, NULL)
+        `)
+        .run(
+          bookingId,
+          reference,
+          eventId,
+          eventRow.title,
+          tierId,
+          tierRow.name,
+          nextRow.attendee_name,
+          nextRow.attendee_email,
+          desiredQty,
+          unitPriceCents,
+          totalCents,
+          BookingStates.PENDING,
+          nowIso,
+          nowIso
+        );
+
+      this.db
+        .prepare(`
+          UPDATE waitlist_entries
+          SET status = 'PROMOTED', promoted_booking_ref = ?, promoted_at = ?
+          WHERE id = ?
+        `)
+        .run(reference, nowIso, nextRow.id);
+
+      const promotedBooking = this.db
+        .prepare('SELECT * FROM bookings WHERE reference = ?')
+        .get(reference);
+
+      const updatedEntryRow = this.db
+        .prepare('SELECT * FROM waitlist_entries WHERE id = ?')
+        .get(nextRow.id);
+
+      this.db.exec('COMMIT');
+
+      return {
+        promotedEntry: hydrateWaitlistRow(updatedEntryRow),
+        booking: hydrateBookingRow(promotedBooking),
+        seatsRemaining: nextSeats,
       };
     } catch (err) {
       try {

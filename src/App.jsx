@@ -46,7 +46,7 @@ function createLocalCatalog() {
     published: true,
     tiers: [
       { name: 'Regular Entry', priceCents: 500000, capacity: 50 },
-      { name: 'VIP Waterfront', priceCents: 1500000, capacity: 4 },
+      { name: 'VIP Waterfront', priceCents: 1500000, capacity: 2 },
     ],
   });
 
@@ -67,9 +67,10 @@ export default function App() {
   const [revision, setRevision] = useState(0);
   const [apiEvents, setApiEvents] = useState([]);
   const [apiBookings, setApiBookings] = useState([]);
+  const [apiWaitlist, setApiWaitlist] = useState([]);
   const [feedback, setFeedback] = useState(null);
 
-  const syncFromSqliteApi = useCallback(async () => {
+  const syncFromSqliteApi = useCallback(async (targetEventId = null) => {
     try {
       const [evList, bList] = await Promise.all([
         apiClient.listEvents({ includeUnpublished: true }),
@@ -77,13 +78,23 @@ export default function App() {
       ]);
       setApiEvents(evList);
       setApiBookings(bList);
+
+      const activeEv =
+        evList.find((e) => e.id === (targetEventId || selectedEventId)) || evList[0];
+      const firstTier = activeEv?.tiers?.[0];
+      if (activeEv && firstTier) {
+        const wl = await apiClient.listWaitlist(activeEv.id, firstTier.id);
+        setApiWaitlist(wl);
+      } else {
+        setApiWaitlist([]);
+      }
     } catch (err) {
       setFeedback({
         type: 'info',
         text: `SQLite API (:5001) not running yet (${err.message}). Start with: npm run server — or toggle Browser Sandbox.`,
       });
     }
-  }, [apiClient]);
+  }, [apiClient, selectedEventId]);
 
   useEffect(() => {
     if (sqliteMode) {
@@ -101,6 +112,20 @@ export default function App() {
     ? apiBookings
     : Array.from(localCatalogRef.current.bookingsByRef.values()).reverse();
 
+  const currentEvent = events.find((e) => e.id === selectedEventId) || events[0];
+  const currentTier =
+    currentEvent?.tiers instanceof Map
+      ? Array.from(currentEvent.tiers.values())[0]
+      : currentEvent?.tiers?.[0];
+
+  const waitlistEntries = sqliteMode
+    ? apiWaitlist
+    : currentTier
+    ? localCatalogRef.current
+        .getTier(currentEvent.id, currentTier.id)
+        .waitlist.toArray()
+    : [];
+
   const handleToggleSqliteMode = async () => {
     const next = !sqliteMode;
     setSqliteMode(next);
@@ -114,7 +139,7 @@ export default function App() {
     try {
       if (sqliteMode) {
         const created = await apiClient.createEvent(payload);
-        await syncFromSqliteApi();
+        await syncFromSqliteApi(created.id);
         setFeedback({ type: 'success', text: `Saved draft event in SQLite: ${created.title}` });
       } else {
         const created = localCatalogRef.current.createEvent(payload);
@@ -130,7 +155,7 @@ export default function App() {
     try {
       if (sqliteMode) {
         const pub = await apiClient.publishEvent(eventId);
-        await syncFromSqliteApi();
+        await syncFromSqliteApi(eventId);
         setFeedback({ type: 'success', text: `Published event in SQLite: ${pub.title}` });
       } else {
         const ev = localCatalogRef.current.getEvent(eventId);
@@ -147,7 +172,7 @@ export default function App() {
     try {
       if (sqliteMode) {
         const booking = await apiClient.createBooking(payload);
-        await syncFromSqliteApi();
+        await syncFromSqliteApi(payload.eventId);
         setFeedback({
           type: 'success',
           text: `SQLite Booking ${booking.reference} created (${booking.status}) — ${formatMoney(booking.totalCents)}.`,
@@ -190,6 +215,28 @@ export default function App() {
     }
   };
 
+  const handleCheckIn = async (reference) => {
+    try {
+      if (sqliteMode) {
+        const checkedIn = await apiClient.checkInBooking(reference);
+        await syncFromSqliteApi();
+        setFeedback({
+          type: 'success',
+          text: `Attendee checked in for ${checkedIn.reference} -> ${checkedIn.status}.`,
+        });
+      } else {
+        const checkedIn = localCatalogRef.current.transitionBooking(reference, 'CHECKED_IN');
+        setRevision((r) => r + 1);
+        setFeedback({
+          type: 'success',
+          text: `Attendee checked in for ${checkedIn.reference} -> ${checkedIn.status}.`,
+        });
+      }
+    } catch (err) {
+      setFeedback({ type: 'error', text: `[${err.code || 'ERROR'}] ${err.message}` });
+    }
+  };
+
   const handleCancelBooking = async (reference) => {
     try {
       if (sqliteMode) {
@@ -214,12 +261,75 @@ export default function App() {
 
   const handleJoinWaitlist = async (payload) => {
     try {
-      const res = localCatalogRef.current.joinWaitlist(payload);
-      setRevision((r) => r + 1);
-      setFeedback({
-        type: 'info',
-        text: `${res.entry.attendeeName} joined FIFO waitlist at position #${res.position}.`,
-      });
+      if (sqliteMode) {
+        const res = await apiClient.joinWaitlist(payload.eventId, payload.tierId, payload);
+        await syncFromSqliteApi(payload.eventId);
+        setFeedback({
+          type: 'info',
+          text: `${res.entry.attendeeName} joined SQLite FIFO waitlist at #${res.position}.`,
+        });
+      } else {
+        const res = localCatalogRef.current.joinWaitlist(payload);
+        setRevision((r) => r + 1);
+        setFeedback({
+          type: 'info',
+          text: `${res.entry.attendeeName} joined FIFO waitlist at position #${res.position}.`,
+        });
+      }
+    } catch (err) {
+      setFeedback({ type: 'error', text: `[${err.code || 'ERROR'}] ${err.message}` });
+    }
+  };
+
+  const handleReleaseAndPromote = async (eventId, tierId, seatsToRelease, autoPromote) => {
+    try {
+      if (sqliteMode) {
+        const res = await apiClient.releaseSeats(eventId, tierId, {
+          seatsToRelease,
+          autoPromote,
+        });
+        await syncFromSqliteApi(eventId);
+        const promoMsg = res.promoted
+          ? ` Promoted ${res.promoted.promotedEntry.attendeeName} -> booking ${res.promoted.booking.reference} (PENDING).`
+          : '';
+        setFeedback({
+          type: 'success',
+          text: `Released ${seatsToRelease} seat(s) (${res.seatsRemaining} left).${promoMsg}`,
+        });
+      } else {
+        const tier = localCatalogRef.current.getTier(eventId, tierId);
+        tier.seatsRemaining = Math.min(tier.capacity, tier.seatsRemaining + seatsToRelease);
+        setRevision((r) => r + 1);
+        setFeedback({
+          type: 'success',
+          text: `Released ${seatsToRelease} seat(s) (${tier.seatsRemaining} left).`,
+        });
+      }
+    } catch (err) {
+      setFeedback({ type: 'error', text: `[${err.code || 'ERROR'}] ${err.message}` });
+    }
+  };
+
+  const handlePromoteNext = async (eventId, tierId) => {
+    try {
+      if (sqliteMode) {
+        const res = await apiClient.promoteWaitlist(eventId, tierId);
+        await syncFromSqliteApi(eventId);
+        setFeedback({
+          type: 'success',
+          text: `Promoted ${res.promotedEntry.attendeeName} to booking ${res.booking.reference} (${res.booking.status}).`,
+        });
+      } else {
+        const tier = localCatalogRef.current.getTier(eventId, tierId);
+        const next = tier.waitlist.dequeue();
+        setRevision((r) => r + 1);
+        setFeedback({
+          type: 'info',
+          text: next
+            ? `Dequeued ${next.attendeeName} from FIFO waitlist.`
+            : 'Waitlist is empty.',
+        });
+      }
     } catch (err) {
       setFeedback({ type: 'error', text: `[${err.code || 'ERROR'}] ${err.message}` });
     }
@@ -229,6 +339,10 @@ export default function App() {
     try {
       if (sqliteMode && nextState === 'CONFIRMED') {
         await handlePayMock(reference);
+        return;
+      }
+      if (sqliteMode && nextState === 'CHECKED_IN') {
+        await handleCheckIn(reference);
         return;
       }
       if (sqliteMode && nextState === 'CANCELLED') {
@@ -246,9 +360,12 @@ export default function App() {
     }
   };
 
-  const handleInspectEvent = (eventId) => {
+  const handleInspectEvent = async (eventId) => {
     setSelectedEventId(eventId);
     setActiveView('sandbox');
+    if (sqliteMode) {
+      await syncFromSqliteApi(eventId);
+    }
   };
 
   return (
@@ -277,12 +394,19 @@ export default function App() {
           <BookingSandboxPage
             events={events}
             bookings={bookings}
+            waitlistEntries={waitlistEntries}
             selectedEventId={selectedEventId}
-            onSelectEventId={setSelectedEventId}
+            onSelectEventId={(id) => {
+              setSelectedEventId(id);
+              if (sqliteMode) syncFromSqliteApi(id);
+            }}
             onBook={handleBook}
             onPayMock={handlePayMock}
+            onCheckIn={handleCheckIn}
             onCancelBooking={handleCancelBooking}
-            onJoinWaitlist={!sqliteMode ? handleJoinWaitlist : null}
+            onJoinWaitlist={handleJoinWaitlist}
+            onReleaseAndPromote={handleReleaseAndPromote}
+            onPromoteNext={handlePromoteNext}
             feedback={feedback}
           />
         )}
@@ -293,7 +417,7 @@ export default function App() {
       </main>
 
       <footer className="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-500">
-        EventPulse.ng &bull; Builds 1–5 Combined &bull; SQLite + React.js + Vite + Tailwind CSS v4
+        EventPulse.ng &bull; Builds 1–6 Combined &bull; SQLite + React.js + Vite + Tailwind CSS v4
       </footer>
     </div>
   );

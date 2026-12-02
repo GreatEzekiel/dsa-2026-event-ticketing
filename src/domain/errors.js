@@ -7,6 +7,7 @@ export const ErrorCodes = Object.freeze({
   ALREADY_CANCELLED: 'ALREADY_CANCELLED',
   INVALID_TRANSITION: 'INVALID_TRANSITION',
   VALIDATION_ERROR: 'VALIDATION_ERROR',
+  NO_SEATS_AVAILABLE: 'NO_SEATS_AVAILABLE',
 });
 
 export class DomainError extends Error {

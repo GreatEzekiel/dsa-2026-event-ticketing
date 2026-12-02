@@ -1,5 +1,5 @@
 /**
- * Build 4 + Build 5 — REST API Route Handlers
+ * Build 4 + Build 6 — REST API Route Handlers
  */
 
 import { DomainError, ErrorCodes } from '../../../src/domain/errors.js';
@@ -16,6 +16,7 @@ export function mapDomainErrorToStatus(err) {
     case ErrorCodes.SOLD_OUT:
     case ErrorCodes.DUPLICATE_WAITLIST:
     case ErrorCodes.ALREADY_CANCELLED:
+    case ErrorCodes.NO_SEATS_AVAILABLE:
       return 409;
     case ErrorCodes.INVALID_TRANSITION:
       return 422;
@@ -80,6 +81,56 @@ export async function handleApiRequest({ req, res, pathname, searchParams, servi
       return true;
     }
 
+    // GET /api/events/:id/tiers/:tierId/waitlist
+    const listWaitlistMatch = pathname.match(
+      /^\/api\/events\/([^/]+)\/tiers\/([^/]+)\/waitlist$/
+    );
+    if (req.method === 'GET' && listWaitlistMatch) {
+      const entries = await service.listWaitlist(listWaitlistMatch[1], listWaitlistMatch[2]);
+      sendJson(res, 200, { waitlist: entries });
+      return true;
+    }
+
+    // POST /api/events/:id/tiers/:tierId/waitlist
+    if (req.method === 'POST' && listWaitlistMatch) {
+      const body = await readJsonBody(req);
+      const result = await service.joinWaitlist({
+        eventId: listWaitlistMatch[1],
+        tierId: listWaitlistMatch[2],
+        attendeeName: body.attendeeName,
+        attendeeEmail: body.attendeeEmail,
+        desiredQuantity: body.desiredQuantity ?? 1,
+      });
+      sendJson(res, 201, result);
+      return true;
+    }
+
+    // POST /api/events/:id/tiers/:tierId/waitlist/promote
+    const promoteMatch = pathname.match(
+      /^\/api\/events\/([^/]+)\/tiers\/([^/]+)\/waitlist\/promote$/
+    );
+    if (req.method === 'POST' && promoteMatch) {
+      const result = await service.promoteNextFromWaitlist(promoteMatch[1], promoteMatch[2]);
+      sendJson(res, 200, result);
+      return true;
+    }
+
+    // POST /api/events/:id/tiers/:tierId/release
+    const releaseMatch = pathname.match(
+      /^\/api\/events\/([^/]+)\/tiers\/([^/]+)\/release$/
+    );
+    if (req.method === 'POST' && releaseMatch) {
+      const body = await readJsonBody(req);
+      const result = await service.releaseSeats(
+        releaseMatch[1],
+        releaseMatch[2],
+        body.seatsToRelease ?? 1,
+        { autoPromote: Boolean(body.autoPromote) }
+      );
+      sendJson(res, 200, result);
+      return true;
+    }
+
     // GET /api/bookings
     if (req.method === 'GET' && pathname === '/api/bookings') {
       const bookings = await service.listBookings();
@@ -100,6 +151,14 @@ export async function handleApiRequest({ req, res, pathname, searchParams, servi
     if (req.method === 'POST' && payMatch) {
       const body = await readJsonBody(req);
       const booking = await service.payBookingMock(payMatch[1], body);
+      sendJson(res, 200, { booking });
+      return true;
+    }
+
+    // POST /api/bookings/:reference/checkin
+    const checkinMatch = pathname.match(/^\/api\/bookings\/([^/]+)\/checkin$/);
+    if (req.method === 'POST' && checkinMatch) {
+      const booking = await service.checkInBooking(checkinMatch[1]);
       sendJson(res, 200, { booking });
       return true;
     }

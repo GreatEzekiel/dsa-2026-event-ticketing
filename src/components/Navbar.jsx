@@ -18,7 +18,7 @@ export default function Navbar({
           <div>
             <span className="font-bold text-lg tracking-tight">EventPulse.ng</span>
             <span className="ml-2 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
-              Builds 1–5 • SQLite
+              Builds 1–6 • SQLite
             </span>
           </div>
         </div>
@@ -60,7 +60,7 @@ export default function Navbar({
                 : 'text-slate-300 hover:bg-slate-800 hover:text-white'
             }`}
           >
-            Book &amp; Pay (B1/B4/B5)
+            Book, Waitlist &amp; Check-In (B6)
           </button>
           <button
             type="button"

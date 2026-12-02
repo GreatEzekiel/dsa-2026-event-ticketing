@@ -88,10 +88,60 @@ export function createApiClient(baseUrl = DEFAULT_BASE_URL) {
       return data.booking;
     },
 
+    async checkInBooking(reference) {
+      const res = await fetch(`${root}/api/bookings/${encodeURIComponent(reference)}/checkin`, {
+        method: 'POST',
+      });
+      const data = await parseResponse(res);
+      return data.booking;
+    },
+
     async cancelBooking(reference) {
       const res = await fetch(`${root}/api/bookings/${encodeURIComponent(reference)}/cancel`, {
         method: 'POST',
       });
+      return parseResponse(res);
+    },
+
+    async listWaitlist(eventId, tierId) {
+      const res = await fetch(
+        `${root}/api/events/${encodeURIComponent(eventId)}/tiers/${encodeURIComponent(tierId)}/waitlist`
+      );
+      const data = await parseResponse(res);
+      return data.waitlist || [];
+    },
+
+    async joinWaitlist(eventId, tierId, payload) {
+      const res = await fetch(
+        `${root}/api/events/${encodeURIComponent(eventId)}/tiers/${encodeURIComponent(tierId)}/waitlist`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }
+      );
+      return parseResponse(res);
+    },
+
+    async releaseSeats(eventId, tierId, { seatsToRelease = 1, autoPromote = true } = {}) {
+      const res = await fetch(
+        `${root}/api/events/${encodeURIComponent(eventId)}/tiers/${encodeURIComponent(tierId)}/release`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ seatsToRelease, autoPromote }),
+        }
+      );
+      return parseResponse(res);
+    },
+
+    async promoteWaitlist(eventId, tierId) {
+      const res = await fetch(
+        `${root}/api/events/${encodeURIComponent(eventId)}/tiers/${encodeURIComponent(tierId)}/waitlist/promote`,
+        {
+          method: 'POST',
+        }
+      );
       return parseResponse(res);
     },
   };

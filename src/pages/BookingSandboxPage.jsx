@@ -6,12 +6,16 @@ import StatusBadge from '../components/StatusBadge.jsx';
 export default function BookingSandboxPage({
   events,
   bookings,
+  waitlistEntries = [],
   selectedEventId,
   onSelectEventId,
   onBook,
   onPayMock,
+  onCheckIn,
   onCancelBooking,
   onJoinWaitlist,
+  onReleaseAndPromote,
+  onPromoteNext,
   feedback,
 }) {
   const event = events.find((e) => e.id === selectedEventId) || events[0];
@@ -80,7 +84,7 @@ export default function BookingSandboxPage({
         </div>
         <div className="text-xs text-slate-600">
           <p className="font-semibold text-slate-900">{event.venue}</p>
-          <p>Seat deductions and cancellations commit transactionally in SQLite.</p>
+          <p>Build 6: Book, pay, check in CONFIRMED guests, release seats &amp; promote FIFO waitlist.</p>
         </div>
       </div>
 
@@ -110,61 +114,107 @@ export default function BookingSandboxPage({
         ))}
       </div>
 
-      <form onSubmit={handleBookSubmit} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-        <h3 className="font-bold text-slate-900">Reserve — {activeTier?.name}</h3>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <input
-            type="text"
-            required
-            value={attendeeName}
-            onChange={(e) => setAttendeeName(e.target.value)}
-            placeholder="Attendee Name"
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-          <input
-            type="email"
-            required
-            value={attendeeEmail}
-            onChange={(e) => setAttendeeEmail(e.target.value)}
-            placeholder="Attendee Email"
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-          <input
-            type="number"
-            min="1"
-            max="20"
-            value={quantity}
-            onChange={(e) => setQuantity(e.target.value)}
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          />
-        </div>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <form onSubmit={handleBookSubmit} className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+          <h3 className="font-bold text-slate-900">Reserve or Join Waitlist — {activeTier?.name}</h3>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <input
+              type="text"
+              required
+              value={attendeeName}
+              onChange={(e) => setAttendeeName(e.target.value)}
+              placeholder="Attendee Name"
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+            <input
+              type="email"
+              required
+              value={attendeeEmail}
+              onChange={(e) => setAttendeeEmail(e.target.value)}
+              placeholder="Attendee Email"
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+            <input
+              type="number"
+              min="1"
+              max="20"
+              value={quantity}
+              onChange={(e) => setQuantity(e.target.value)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
 
-        <div className="flex flex-wrap gap-3">
-          <button
-            type="submit"
-            className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 cursor-pointer"
-          >
-            Create Booking (PENDING)
-          </button>
-          {typeof onJoinWaitlist === 'function' && (
+          <div className="flex flex-wrap gap-3">
             <button
-              type="button"
-              onClick={() =>
-                onJoinWaitlist({
-                  eventId: event.id,
-                  tierId: activeTier.id,
-                  attendeeName: attendeeName.trim(),
-                  attendeeEmail: attendeeEmail.trim(),
-                  desiredQuantity: Number(quantity),
-                })
-              }
-              className="rounded-lg border border-slate-300 bg-slate-50 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 cursor-pointer"
+              type="submit"
+              className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 cursor-pointer"
             >
-              Join FIFO Waitlist
+              Create Booking
             </button>
+            {typeof onJoinWaitlist === 'function' && (
+              <button
+                type="button"
+                onClick={() =>
+                  onJoinWaitlist({
+                    eventId: event.id,
+                    tierId: activeTier.id,
+                    attendeeName: attendeeName.trim(),
+                    attendeeEmail: attendeeEmail.trim(),
+                    desiredQuantity: Number(quantity),
+                  })
+                }
+                className="rounded-lg border border-slate-300 bg-slate-50 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 cursor-pointer"
+              >
+                Join FIFO Waitlist
+              </button>
+            )}
+          </div>
+        </form>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-bold text-slate-900">FIFO Waitlist &amp; Seat Release</h3>
+            <div className="flex flex-wrap gap-2">
+              {typeof onReleaseAndPromote === 'function' && (
+                <button
+                  type="button"
+                  onClick={() => onReleaseAndPromote(event.id, activeTier.id, 1, true)}
+                  className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 cursor-pointer"
+                >
+                  Release 1 Seat &amp; Auto-Promote
+                </button>
+              )}
+              {typeof onPromoteNext === 'function' && (
+                <button
+                  type="button"
+                  onClick={() => onPromoteNext(event.id, activeTier.id)}
+                  className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 cursor-pointer"
+                >
+                  Promote Next
+                </button>
+              )}
+            </div>
+          </div>
+
+          {waitlistEntries.length === 0 ? (
+            <p className="text-xs text-slate-500">No waiting attendees in this tier.</p>
+          ) : (
+            <div className="space-y-1.5">
+              {waitlistEntries.map((item) => (
+                <div
+                  key={item.id}
+                  className="text-xs rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 flex items-center justify-between"
+                >
+                  <span>
+                    <strong>#{item.position}</strong> {item.attendeeName} ({item.attendeeEmail})
+                  </span>
+                  <span className="font-semibold">Qty: {item.desiredQuantity}</span>
+                </div>
+              ))}
+            </div>
           )}
         </div>
-      </form>
+      </div>
 
       {bookings.length > 0 && (
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm overflow-x-auto">
@@ -196,6 +246,15 @@ export default function BookingSandboxPage({
                         className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-500 cursor-pointer"
                       >
                         Pay (Mock)
+                      </button>
+                    )}
+                    {b.status === BookingStates.CONFIRMED && typeof onCheckIn === 'function' && (
+                      <button
+                        type="button"
+                        onClick={() => onCheckIn(b.reference)}
+                        className="rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white hover:bg-indigo-500 cursor-pointer"
+                      >
+                        Check In
                       </button>
                     )}
                     {(b.status === BookingStates.PENDING || b.status === BookingStates.CONFIRMED) && (

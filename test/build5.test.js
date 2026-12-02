@@ -7,6 +7,7 @@ import { openSqliteDatabase } from '../server/src/db/sqlite.js';
 import {
   SqliteEventRepository,
   SqliteBookingRepository,
+  SqliteWaitlistRepository,
 } from '../server/src/repos/sqliteRepositories.js';
 import { TicketingService } from '../server/src/services/ticketingService.js';
 import { createId, createBookingReference } from '../src/domain/ids.js';
@@ -16,10 +17,11 @@ test('Build 5: SQLite persists events, bookings, and seat counts across DB reope
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'eventpulse-sqlite-'));
   const dbFile = path.join(tmpDir, 'test.sqlite');
 
-  let db1 = openSqliteDatabase(dbFile);
-  let svc1 = new TicketingService({
+  const db1 = openSqliteDatabase(dbFile);
+  const svc1 = new TicketingService({
     eventRepo: new SqliteEventRepository(db1),
     bookingRepo: new SqliteBookingRepository(db1),
+    waitlistRepo: new SqliteWaitlistRepository(db1),
     idGenerator: createId,
     refGenerator: createBookingReference,
   });
@@ -44,7 +46,6 @@ test('Build 5: SQLite persists events, bookings, and seat counts across DB reope
   });
   await svc1.payBookingMock(b1.reference);
 
-  // Exceeding remaining 1 seat rolls back atomically with SOLD_OUT
   await assert.rejects(
     () =>
       svc1.createBooking({
@@ -59,11 +60,11 @@ test('Build 5: SQLite persists events, bookings, and seat counts across DB reope
 
   db1.close();
 
-  // Reopen SQLite file to verify persistence after restart
   const db2 = openSqliteDatabase(dbFile);
   const svc2 = new TicketingService({
     eventRepo: new SqliteEventRepository(db2),
     bookingRepo: new SqliteBookingRepository(db2),
+    waitlistRepo: new SqliteWaitlistRepository(db2),
     idGenerator: createId,
     refGenerator: createBookingReference,
   });

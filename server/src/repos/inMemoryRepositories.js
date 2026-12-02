@@ -13,7 +13,12 @@ export function serializeEvent(event) {
           priceCents: tier.priceCents,
           capacity: tier.capacity,
           seatsRemaining: tier.seatsRemaining,
-          waitlistCount: tier.waitlist ? tier.waitlist.size : 0,
+          waitlistCount:
+            typeof tier.waitlistCount === 'number'
+              ? tier.waitlistCount
+              : tier.waitlist
+              ? tier.waitlist.size
+              : 0,
         }))
       : Array.isArray(event.tiers)
       ? event.tiers

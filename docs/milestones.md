@@ -1,4 +1,4 @@
-# Combined Builds 1, 2, 3, 4 & 5 Milestones
+# Combined Builds 1–6 Milestones
 
 ## Build 1: Domain Core (`build-1`)
 - [x] `src/domain/errors.js`, `src/domain/ids.js`, `src/domain/browserIds.js`, `src/domain/waitlistQueue.js`, `src/domain/inventory.js`
@@ -15,7 +15,11 @@
 - [x] `server/src/repos/inMemoryRepositories.js`, `server/src/services/ticketingService.js`, `server/src/routes/api.js`, `src/services/api.js`, `test/build4.test.js`
 
 ## Build 5: SQLite Persistence & Transactions (`build-5`)
-- [x] `server/src/db/sqlite.js` & `server/src/db/migrations.js`: SQLite connection factory (`node:sqlite` `DatabaseSync`), foreign keys enabled, and versioned SQLite schema migrations (`events`, `ticket_tiers`, `bookings`, `waitlist_entries`, `schema_migrations`).
-- [x] `server/src/repos/sqliteRepositories.js`: `SqliteEventRepository` and `SqliteBookingRepository` backed by parameterized SQLite queries and atomic `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK` seat reservation & cancellation transactions.
-- [x] `server/src/server.js`: Defaults to `createSqliteService` (`data/eventpulse.sqlite`) so data persists across server restarts.
-- [x] `test/build5.test.js`: Automated `node:test` suite verifying schema migrations, database persistence across server restarts, and transactional seat reservation (`SOLD_OUT` & seat restoration on cancel).
+- [x] `server/src/db/sqlite.js`, `server/src/db/migrations.js`, `server/src/repos/sqliteRepositories.js`, `test/build5.test.js`
+
+## Build 6: SQLite Waitlist, Check-In & Seat Release Promotion (`build-6`)
+- [x] Migration v2 in `server/src/db/migrations.js`: Adds `checked_in_at` on `bookings` and `status` / `promoted_booking_ref` on `waitlist_entries`.
+- [x] `SqliteWaitlistRepository` & transactional `promoteNextFromWaitlistTransactional` + `releaseSeatsTransactional` in `server/src/repos/sqliteRepositories.js`.
+- [x] `checkInBooking`, `joinWaitlist`, `listWaitlist`, `promoteNextFromWaitlist`, and `releaseSeats` in `server/src/services/ticketingService.js`.
+- [x] REST endpoints in `server/src/routes/api.js`: `POST /api/bookings/:reference/checkin`, `GET /api/events/:id/tiers/:tierId/waitlist`, `POST /api/events/:id/tiers/:tierId/waitlist`, `POST /api/events/:id/tiers/:tierId/waitlist/promote`, and `POST /api/events/:id/tiers/:tierId/release`.
+- [x] React UI waitlist, check-in, and seat-release promotion controls + `test/build6.test.js`.

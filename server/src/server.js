@@ -1,5 +1,5 @@
 /**
- * Build 3 + Build 4 + Build 5 — SQLite-Backed Node.js HTTP Server & REST API
+ * Build 3 + Build 4 + Build 5 + Build 6 — SQLite-Backed Node.js HTTP Server & REST API
  */
 
 import http from 'node:http';
@@ -11,6 +11,7 @@ import { openSqliteDatabase } from './db/sqlite.js';
 import {
   SqliteEventRepository,
   SqliteBookingRepository,
+  SqliteWaitlistRepository,
 } from './repos/sqliteRepositories.js';
 import { TicketingService } from './services/ticketingService.js';
 import { handleApiRequest } from './routes/api.js';
@@ -67,9 +68,11 @@ export async function createSqliteService(dbPath = process.env.SQLITE_DB_PATH ||
   const db = openSqliteDatabase(dbPath);
   const eventRepo = new SqliteEventRepository(db);
   const bookingRepo = new SqliteBookingRepository(db);
+  const waitlistRepo = new SqliteWaitlistRepository(db);
   const service = new TicketingService({
     eventRepo,
     bookingRepo,
+    waitlistRepo,
     idGenerator: createId,
     refGenerator: createBookingReference,
   });
@@ -108,7 +111,7 @@ export async function createSqliteService(dbPath = process.env.SQLITE_DB_PATH ||
       published: true,
       tiers: [
         { name: 'Regular Entry', priceCents: 500000, capacity: 50 },
-        { name: 'VIP Waterfront', priceCents: 1500000, capacity: 3 },
+        { name: 'VIP Waterfront', priceCents: 1500000, capacity: 2 },
       ],
     });
   }
@@ -148,7 +151,7 @@ export function createAppServer({
       sendJson(res, 200, {
         status: 'ok',
         service: 'eventpulse-sqlite-api',
-        build: 'build-5',
+        build: 'build-6',
         storage: 'sqlite',
         uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
       });
@@ -202,7 +205,7 @@ if (isDirectRun) {
   });
   server.listen(port, host, () => {
     console.log(
-      `EventPulse Build 5 SQLite API listening at http://${host}:${port} (db: ${
+      `EventPulse Build 6 SQLite API listening at http://${host}:${port} (db: ${
         process.env.SQLITE_DB_PATH || 'data/eventpulse.sqlite'
       })`
     );

@@ -1,5 +1,5 @@
 /**
- * Build 5 — Versioned SQLite Schema Migrations
+ * Build 5 + Build 6 — Versioned SQLite Schema Migrations
  */
 
 const MIGRATIONS = Object.freeze([
@@ -61,6 +61,16 @@ const MIGRATIONS = Object.freeze([
       CREATE INDEX IF NOT EXISTS idx_waitlist_tier_joined ON waitlist_entries(tier_id, joined_at);
     `,
   },
+  {
+    version: 2,
+    name: 'add_checkin_and_waitlist_promotion_columns',
+    sql: `
+      ALTER TABLE bookings ADD COLUMN checked_in_at TEXT;
+      ALTER TABLE waitlist_entries ADD COLUMN status TEXT NOT NULL DEFAULT 'WAITING';
+      ALTER TABLE waitlist_entries ADD COLUMN promoted_booking_ref TEXT;
+      ALTER TABLE waitlist_entries ADD COLUMN promoted_at TEXT;
+    `,
+  },
 ]);
 
 export function runMigrations(db) {
@@ -90,7 +100,7 @@ export function runMigrations(db) {
       try {
         db.exec('ROLLBACK');
       } catch {
-        // ignore rollback error if already aborted
+        // ignore
       }
       throw err;
     }

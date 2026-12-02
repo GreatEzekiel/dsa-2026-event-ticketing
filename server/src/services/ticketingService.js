@@ -1,21 +1,28 @@
 /**
- * Build 4 + Build 5 — Application Service Layer (async/await + Dependency Injection)
- * Uses transactional SQLite repository methods when available, with repository fallback.
+ * Build 4 + Build 5 + Build 6 — Application Service Layer (async/await + Dependency Injection)
  */
 
 import { DomainError, ErrorCodes } from '../../../src/domain/errors.js';
 import { TicketTier } from '../../../src/domain/inventory.js';
-import { BookingStates } from '../../../src/domain/bookingStateMachine.js';
+import { BookingStates, transitionBookingState } from '../../../src/domain/bookingStateMachine.js';
 import { searchAndSortEvents } from '../../../src/domain/search.js';
 import { serializeEvent } from '../repos/inMemoryRepositories.js';
 
 export class TicketingService {
-  constructor({ eventRepo, bookingRepo, idGenerator, refGenerator, clock = () => new Date() }) {
+  constructor({
+    eventRepo,
+    bookingRepo,
+    waitlistRepo = null,
+    idGenerator,
+    refGenerator,
+    clock = () => new Date(),
+  }) {
     if (!eventRepo || !bookingRepo) {
       throw new Error('TicketingService requires eventRepo and bookingRepo dependencies.');
     }
     this.eventRepo = eventRepo;
     this.bookingRepo = bookingRepo;
+    this.waitlistRepo = waitlistRepo;
     this.idGenerator = idGenerator;
     this.refGenerator = refGenerator;
     this.clock = clock;
@@ -216,6 +223,16 @@ export class TicketingService {
     return this.bookingRepo.save(booking);
   }
 
+  /**
+   * Build 6 — Checks in a CONFIRMED booking (CONFIRMED -> CHECKED_IN).
+   */
+  async checkInBooking(reference) {
+    const booking = await this.bookingRepo.findByReference(reference);
+    const nowIso = this.clock().toISOString();
+    transitionBookingState(booking, BookingStates.CHECKED_IN, nowIso);
+    return this.bookingRepo.save(booking);
+  }
+
   async cancelBooking(reference) {
     const nowIso = this.clock().toISOString();
     if (typeof this.bookingRepo.cancelBookingTransactional === 'function') {
@@ -226,7 +243,7 @@ export class TicketingService {
     if (booking.status === BookingStates.CANCELLED) {
       throw new DomainError(
         ErrorCodes.ALREADY_CANCELLED,
-        `Booking ${booking.reference} is already cancelled.`
+        `Booking ${reference} is already cancelled.`
       );
     }
     if (
@@ -256,5 +273,103 @@ export class TicketingService {
       booking,
       seatsRemaining: tier ? tier.seatsRemaining : null,
     };
+  }
+
+  /**
+   * Build 6 — Join FIFO waitlist in SQLite.
+   */
+  async joinWaitlist({ eventId, tierId, attendeeName, attendeeEmail, desiredQuantity = 1 }) {
+    const qty = Number(desiredQuantity);
+    if (!Number.isInteger(qty) || qty <= 0) {
+      throw new DomainError(ErrorCodes.INVALID_QTY, 'Desired quantity must be at least 1.');
+    }
+    if (!attendeeName || !attendeeEmail) {
+      throw new DomainError(
+        ErrorCodes.VALIDATION_ERROR,
+        'Attendee name and email are required for waitlist.'
+      );
+    }
+    if (!this.waitlistRepo) {
+      throw new DomainError(
+        ErrorCodes.VALIDATION_ERROR,
+        'Waitlist repository is not configured on TicketingService.'
+      );
+    }
+
+    return this.waitlistRepo.enqueueWaitlist({
+      id: this.idGenerator('wl'),
+      eventId,
+      tierId,
+      attendeeName: String(attendeeName).trim(),
+      attendeeEmail: String(attendeeEmail).trim(),
+      desiredQuantity: qty,
+      joinedAt: this.clock().toISOString(),
+    });
+  }
+
+  async listWaitlist(eventId, tierId) {
+    if (!this.waitlistRepo) return [];
+    return this.waitlistRepo.listWaitlist(eventId, tierId);
+  }
+
+  /**
+   * Build 6 — Release seats into a tier (optionally auto-promoting next waiting attendee).
+   */
+  async releaseSeats(eventId, tierId, seatsToRelease, { autoPromote = false } = {}) {
+    const seats = Number(seatsToRelease);
+    if (!Number.isInteger(seats) || seats <= 0) {
+      throw new DomainError(
+        ErrorCodes.INVALID_QTY,
+        'Seats to release must be a positive whole integer.'
+      );
+    }
+    if (!this.waitlistRepo || typeof this.waitlistRepo.releaseSeatsTransactional !== 'function') {
+      throw new DomainError(
+        ErrorCodes.VALIDATION_ERROR,
+        'Seat release requires a transactional waitlist repository.'
+      );
+    }
+
+    const released = await this.waitlistRepo.releaseSeatsTransactional(eventId, tierId, seats);
+    if (!autoPromote) {
+      return { ...released, promoted: null };
+    }
+
+    try {
+      const promoted = await this.promoteNextFromWaitlist(eventId, tierId);
+      return {
+        ...released,
+        seatsRemaining: promoted.seatsRemaining,
+        promoted,
+      };
+    } catch (err) {
+      if (err.code === ErrorCodes.NOT_FOUND || err.code === ErrorCodes.NO_SEATS_AVAILABLE) {
+        return { ...released, promoted: null };
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Build 6 — Promote the earliest WAITING entry in FIFO order into a PENDING booking.
+   */
+  async promoteNextFromWaitlist(eventId, tierId) {
+    if (
+      !this.waitlistRepo ||
+      typeof this.waitlistRepo.promoteNextFromWaitlistTransactional !== 'function'
+    ) {
+      throw new DomainError(
+        ErrorCodes.VALIDATION_ERROR,
+        'Waitlist promotion requires a transactional waitlist repository.'
+      );
+    }
+
+    return this.waitlistRepo.promoteNextFromWaitlistTransactional({
+      eventId,
+      tierId,
+      bookingIdGenerator: this.idGenerator,
+      refGenerator: this.refGenerator,
+      nowIso: this.clock().toISOString(),
+    });
   }
 }

@@ -21,6 +21,11 @@
 - **What Was Wrong / Changed:** Added `serializeEvent` so `Map`-backed tiers serialize cleanly to JSON arrays for REST clients and React components.
 
 ## Build 5 — SQLite Persistence, Schema Migrations & Transactional Seat Reservations
-- **Prompt Asked:** Add Build 5 to Builds 1–4 with SQLite database persistence, schema migrations, SQLite repositories, transactional seat reservations, restart persistence tests, and Tailwind CSS UI integration.
-- **What Came Back:** `server/src/db/sqlite.js`, `server/src/db/migrations.js`, `server/src/repos/sqliteRepositories.js`, updated `TicketingService` & `server/src/server.js` using SQLite (`node:sqlite` `DatabaseSync`), and `test/build5.test.js`.
+- **Prompt Asked:** Add SQLite database persistence, schema migrations, SQLite repositories, transactional seat reservations, restart persistence tests, and Tailwind CSS UI integration.
+- **What Came Back:** `server/src/db/sqlite.js`, `server/src/db/migrations.js`, `server/src/repos/sqliteRepositories.js`, SQLite-backed `TicketingService` and `server/src/server.js`, and `test/build5.test.js`.
 - **What Was Wrong / Changed:** Wrapped seat deduction + booking insertion and seat restoration + cancellation inside `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK` SQLite transactions so concurrent or invalid bookings cannot corrupt `seats_remaining`.
+
+## Build 6 — SQLite Waitlist Persistence, Seat Release Promotion & Attendee Check-In
+- **Prompt Asked:** Add Build 6 on top of Builds 1–5 with SQLite waitlist persistence, FIFO promotion when seats open or are released, attendee check-in (`CONFIRMED` → `CHECKED_IN`), REST endpoints, React UI controls, and `node:test` tests.
+- **What Came Back:** Migration v2 (`server/src/db/migrations.js`), `SqliteWaitlistRepository` and transactional `promoteNextFromWaitlistTransactional` / `releaseSeatsTransactional` (`server/src/repos/sqliteRepositories.js`), updated `TicketingService` (`server/src/services/ticketingService.js`), new REST routes (`server/src/routes/api.js`), React UI waitlist/check-in/release controls (`src/`), and `test/build6.test.js`.
+- **What Was Wrong / Changed:** Enforced in `checkInBooking` that only `CONFIRMED` bookings can transition to `CHECKED_IN`, throwing `INVALID_TRANSITION` if a booking is still `PENDING` or already `CANCELLED`.
