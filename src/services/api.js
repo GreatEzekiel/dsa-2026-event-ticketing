@@ -1,8 +1,3 @@
-/**
- * Build 4 — Frontend REST API Client
- * Communicates with the Build 4 Node.js REST API using fetch.
- */
-
 const DEFAULT_BASE_URL =
   import.meta.env?.VITE_API_URL || 'http://127.0.0.1:5001';
 
@@ -26,11 +21,20 @@ export function createApiClient(baseUrl = DEFAULT_BASE_URL) {
       return parseResponse(res);
     },
 
-    async listEvents({ q = '', city = 'ALL', maxPriceCents = '', onlyAvailable = false, sort = 'dateAsc', includeUnpublished = false } = {}) {
+    async listEvents({
+      q = '',
+      city = 'ALL',
+      maxPriceCents = '',
+      onlyAvailable = false,
+      sort = 'dateAsc',
+      includeUnpublished = false,
+    } = {}) {
       const params = new URLSearchParams();
       if (q) params.set('q', q);
       if (city && city !== 'ALL') params.set('city', city);
-      if (maxPriceCents !== '' && maxPriceCents !== null) params.set('maxPriceCents', String(maxPriceCents));
+      if (maxPriceCents !== '' && maxPriceCents !== null) {
+        params.set('maxPriceCents', String(maxPriceCents));
+      }
       if (onlyAvailable) params.set('onlyAvailable', 'true');
       if (sort) params.set('sort', sort);
       if (includeUnpublished) params.set('includeUnpublished', 'true');
@@ -38,6 +42,12 @@ export function createApiClient(baseUrl = DEFAULT_BASE_URL) {
       const res = await fetch(`${root}/api/events${qs ? `?${qs}` : ''}`);
       const data = await parseResponse(res);
       return data.events || [];
+    },
+
+    async listBookings() {
+      const res = await fetch(`${root}/api/bookings`);
+      const data = await parseResponse(res);
+      return data.bookings || [];
     },
 
     async createEvent(payload) {
@@ -64,12 +74,6 @@ export function createApiClient(baseUrl = DEFAULT_BASE_URL) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = await parseResponse(res);
-      return data.booking;
-    },
-
-    async getBooking(reference) {
-      const res = await fetch(`${root}/api/bookings/${encodeURIComponent(reference)}`);
       const data = await parseResponse(res);
       return data.booking;
     },

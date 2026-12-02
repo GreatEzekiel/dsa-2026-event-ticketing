@@ -4,9 +4,6 @@ import http from 'node:http';
 import { BookingStates, canTransition, transitionBookingState } from '../src/domain/bookingStateMachine.js';
 import { ErrorCodes } from '../src/domain/errors.js';
 import { createAppServer } from '../server/src/server.js';
-import { InMemoryEventRepository, InMemoryBookingRepository } from '../server/src/repos/inMemoryRepositories.js';
-import { TicketingService } from '../server/src/services/ticketingService.js';
-import { createId, createBookingReference } from '../src/domain/ids.js';
 
 test('Build 3: booking state machine guards transitions', () => {
   assert.equal(canTransition(BookingStates.PENDING, BookingStates.CONFIRMED), true);
@@ -23,13 +20,7 @@ test('Build 3: booking state machine guards transitions', () => {
 });
 
 test('Build 3: /health returns 200 OK', async () => {
-  const service = new TicketingService({
-    eventRepo: new InMemoryEventRepository(),
-    bookingRepo: new InMemoryBookingRepository(),
-    idGenerator: createId,
-    refGenerator: createBookingReference,
-  });
-  const server = createAppServer({ service });
+  const server = createAppServer({ dbPath: ':memory:' });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const { port } = server.address();
 
@@ -45,5 +36,6 @@ test('Build 3: /health returns 200 OK', async () => {
     assert.equal(res.json.status, 'ok');
   } finally {
     await new Promise((r) => server.close(r));
+    server.closeDb();
   }
 });

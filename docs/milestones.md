@@ -1,4 +1,4 @@
-# Combined Builds 1, 2, 3 & 4 Milestones
+# Combined Builds 1, 2, 3, 4 & 5 Milestones
 
 ## Build 1: Domain Core (`build-1`)
 - [x] `src/domain/errors.js`, `src/domain/ids.js`, `src/domain/browserIds.js`, `src/domain/waitlistQueue.js`, `src/domain/inventory.js`
@@ -11,9 +11,11 @@
 ## Build 3: Architecture, State Machine & Server Skeleton (`build-3`)
 - [x] `src/domain/bookingStateMachine.js`, `src/components/StatusBadge.jsx`, `src/pages/StateMachinePage.jsx`, `test/build3.test.js`
 
-## Build 4: Working REST API (In Memory) (`build-4`)
-- [x] `server/src/repos/inMemoryRepositories.js`: Dependency-injected in-memory `EventRepository` and `BookingRepository`.
-- [x] `server/src/services/ticketingService.js`: `async/await` service orchestration for create event, publish event, search/sort events, book tickets (`PENDING`), mock payment (`CONFIRMED`), and cancel booking (`CANCELLED` + seat release).
-- [x] `server/src/routes/api.js` & `server/src/server.js`: REST endpoints (`GET /health`, `GET /api/events`, `POST /api/events`, `PATCH /api/events/:id/publish`, `POST /api/bookings`, `GET /api/bookings/:reference`, `POST /api/bookings/:reference/pay`, `POST /api/bookings/:reference/cancel`).
-- [x] `src/services/api.js`: Frontend REST API client with live API mode toggle in React UI.
-- [x] `test/build4.test.js`: Automated `node:test` integration tests for create, publish, search, book, mock pay, cancel, and error handling.
+## Build 4: Working REST API (`build-4`)
+- [x] `server/src/repos/inMemoryRepositories.js`, `server/src/services/ticketingService.js`, `server/src/routes/api.js`, `src/services/api.js`, `test/build4.test.js`
+
+## Build 5: SQLite Persistence & Transactions (`build-5`)
+- [x] `server/src/db/sqlite.js` & `server/src/db/migrations.js`: SQLite connection factory (`node:sqlite` `DatabaseSync`), foreign keys enabled, and versioned SQLite schema migrations (`events`, `ticket_tiers`, `bookings`, `waitlist_entries`, `schema_migrations`).
+- [x] `server/src/repos/sqliteRepositories.js`: `SqliteEventRepository` and `SqliteBookingRepository` backed by parameterized SQLite queries and atomic `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK` seat reservation & cancellation transactions.
+- [x] `server/src/server.js`: Defaults to `createSqliteService` (`data/eventpulse.sqlite`) so data persists across server restarts.
+- [x] `test/build5.test.js`: Automated `node:test` suite verifying schema migrations, database persistence across server restarts, and transactional seat reservation (`SOLD_OUT` & seat restoration on cancel).

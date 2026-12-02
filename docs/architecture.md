@@ -1,10 +1,10 @@
 # EventPulse.ng Architecture (`docs/architecture.md`)
 
-## Layered Architecture (Builds 1–4)
+## Layered Architecture with SQLite Persistence (Builds 1–5)
 ```text
 ┌────────────────────────────────────────────────────────┐
-│            React + Vite + Tailwind UI (src/)           │
-│  CatalogExplorerPage • BookingSandboxPage • StateView  │
+│        React + Vite + Tailwind CSS v4 UI (src/)        │
+│   CatalogExplorerPage • BookingSandboxPage • StateView │
 │              src/services/api.js (fetch)               │
 └───────────────────────────┬────────────────────────────┘
                             │ HTTP / JSON
@@ -20,8 +20,9 @@
 └───────────────────────────┬────────────────────────────┘
                             │ Repository Interfaces
 ┌───────────────────────────▼────────────────────────────┐
-│      In-Memory Repositories (server/src/repos/)        │
-│    InMemoryEventRepository • InMemoryBookingRepository │
+│   SQLite & In-Memory Repositories (server/src/repos/)  │
+│  SqliteEventRepository • SqliteBookingRepository       │
+│  (Transactions + Foreign Keys + WAL/Migrations)        │
 └───────────────────────────┬────────────────────────────┘
                             │ Pure Rules & State Guards
 ┌───────────────────────────▼────────────────────────────┐

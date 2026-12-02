@@ -1,7 +1,5 @@
 /**
- * Build 3 + Build 4 — Node.js HTTP Server & REST API
- * Wires in-memory repositories and TicketingService via dependency injection,
- * exposes /health and /api/* routes, and serves static files from dist/.
+ * Build 3 + Build 4 + Build 5 — SQLite-Backed Node.js HTTP Server & REST API
  */
 
 import http from 'node:http';
@@ -9,10 +7,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createId, createBookingReference } from '../../src/domain/ids.js';
+import { openSqliteDatabase } from './db/sqlite.js';
 import {
-  InMemoryEventRepository,
-  InMemoryBookingRepository,
-} from './repos/inMemoryRepositories.js';
+  SqliteEventRepository,
+  SqliteBookingRepository,
+} from './repos/sqliteRepositories.js';
 import { TicketingService } from './services/ticketingService.js';
 import { handleApiRequest } from './routes/api.js';
 
@@ -64,9 +63,10 @@ function serveStaticFile(res, distDir, urlPath) {
   return false;
 }
 
-export async function createSeededService() {
-  const eventRepo = new InMemoryEventRepository();
-  const bookingRepo = new InMemoryBookingRepository();
+export async function createSqliteService(dbPath = process.env.SQLITE_DB_PATH || 'data/eventpulse.sqlite') {
+  const db = openSqliteDatabase(dbPath);
+  const eventRepo = new SqliteEventRepository(db);
+  const bookingRepo = new SqliteBookingRepository(db);
   const service = new TicketingService({
     eventRepo,
     bookingRepo,
@@ -74,55 +74,63 @@ export async function createSeededService() {
     refGenerator: createBookingReference,
   });
 
-  await service.createEvent({
-    title: 'Awka Innovation & SME Bootcamp',
-    city: 'Awka',
-    venue: 'Prof. Kenneth Dike E-Library Auditorium, Awka',
-    startsAt: '2026-12-06T11:00:00Z',
-    published: true,
-    tiers: [
-      { name: 'Bootcamp', priceCents: 180000, capacity: 40 },
-      { name: 'Mentor Plus', priceCents: 650000, capacity: 12 },
-    ],
-  });
+  const existing = await service.searchEvents({ includeUnpublished: true });
+  if (existing.length === 0) {
+    await service.createEvent({
+      title: 'Awka Innovation & SME Bootcamp',
+      city: 'Awka',
+      venue: 'Prof. Kenneth Dike E-Library Auditorium, Awka',
+      startsAt: '2026-12-06T11:00:00Z',
+      published: true,
+      tiers: [
+        { name: 'Bootcamp', priceCents: 180000, capacity: 40 },
+        { name: 'Mentor Plus', priceCents: 650000, capacity: 12 },
+      ],
+    });
 
-  await service.createEvent({
-    title: 'Abuja Fintech & Digital Policy Forum',
-    city: 'Abuja',
-    venue: 'Transcorp Hilton Congress Hall, Abuja',
-    startsAt: '2026-12-12T09:00:00Z',
-    published: true,
-    tiers: [
-      { name: 'Standard Delegate', priceCents: 750000, capacity: 30 },
-      { name: 'Executive Pass', priceCents: 2000000, capacity: 10 },
-    ],
-  });
+    await service.createEvent({
+      title: 'Abuja Fintech & Digital Policy Forum',
+      city: 'Abuja',
+      venue: 'Transcorp Hilton Congress Hall, Abuja',
+      startsAt: '2026-12-12T09:00:00Z',
+      published: true,
+      tiers: [
+        { name: 'Standard Delegate', priceCents: 750000, capacity: 30 },
+        { name: 'Executive Pass', priceCents: 2000000, capacity: 10 },
+      ],
+    });
 
-  await service.createEvent({
-    title: 'Lagos Waterfront Jazz & Tech Mixer',
-    city: 'Lagos',
-    venue: 'Victoria Island Harbour Deck, Lagos',
-    startsAt: '2026-12-18T18:00:00Z',
-    published: true,
-    tiers: [
-      { name: 'Regular Entry', priceCents: 500000, capacity: 50 },
-      { name: 'VIP Waterfront', priceCents: 1500000, capacity: 3 },
-    ],
-  });
+    await service.createEvent({
+      title: 'Lagos Waterfront Jazz & Tech Mixer',
+      city: 'Lagos',
+      venue: 'Victoria Island Harbour Deck, Lagos',
+      startsAt: '2026-12-18T18:00:00Z',
+      published: true,
+      tiers: [
+        { name: 'Regular Entry', priceCents: 500000, capacity: 50 },
+        { name: 'VIP Waterfront', priceCents: 1500000, capacity: 3 },
+      ],
+    });
+  }
 
-  return service;
+  return { service, db };
 }
 
 export function createAppServer({
   service,
+  dbPath = ':memory:',
   distDir = DEFAULT_DIST_DIR,
   startedAt = Date.now(),
 } = {}) {
-  const activeServicePromise = service
+  let dbInstance = null;
+  const servicePromise = service
     ? Promise.resolve(service)
-    : createSeededService();
+    : createSqliteService(dbPath).then((res) => {
+        dbInstance = res.db;
+        return res.service;
+      });
 
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
@@ -139,15 +147,16 @@ export function createAppServer({
     if (req.method === 'GET' && pathname === '/health') {
       sendJson(res, 200, {
         status: 'ok',
-        service: 'eventpulse-api',
-        build: 'build-4',
+        service: 'eventpulse-sqlite-api',
+        build: 'build-5',
+        storage: 'sqlite',
         uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
       });
       return;
     }
 
     if (pathname.startsWith('/api/')) {
-      const resolvedService = await activeServicePromise;
+      const resolvedService = await servicePromise;
       const handled = await handleApiRequest({
         req,
         res,
@@ -168,6 +177,18 @@ export function createAppServer({
       path: pathname,
     });
   });
+
+  server.closeDb = () => {
+    if (dbInstance) {
+      try {
+        dbInstance.close();
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  return server;
 }
 
 const isDirectRun =
@@ -176,8 +197,14 @@ const isDirectRun =
 if (isDirectRun) {
   const port = Number(process.env.PORT || 5001);
   const host = process.env.HOST || '127.0.0.1';
-  const server = createAppServer();
+  const server = createAppServer({
+    dbPath: process.env.SQLITE_DB_PATH || 'data/eventpulse.sqlite',
+  });
   server.listen(port, host, () => {
-    console.log(`EventPulse Build 4 REST API listening at http://${host}:${port}`);
+    console.log(
+      `EventPulse Build 5 SQLite API listening at http://${host}:${port} (db: ${
+        process.env.SQLITE_DB_PATH || 'data/eventpulse.sqlite'
+      })`
+    );
   });
 }

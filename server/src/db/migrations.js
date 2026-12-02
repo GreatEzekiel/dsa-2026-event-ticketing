@@ -1,0 +1,98 @@
+/**
+ * Build 5 — Versioned SQLite Schema Migrations
+ */
+
+const MIGRATIONS = Object.freeze([
+  {
+    version: 1,
+    name: 'create_initial_ticketing_tables',
+    sql: `
+      CREATE TABLE IF NOT EXISTS events (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        city TEXT NOT NULL,
+        venue TEXT NOT NULL,
+        starts_at TEXT NOT NULL,
+        published INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS ticket_tiers (
+        id TEXT PRIMARY KEY,
+        event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        price_cents INTEGER NOT NULL CHECK (price_cents >= 0),
+        capacity INTEGER NOT NULL CHECK (capacity > 0),
+        seats_remaining INTEGER NOT NULL CHECK (seats_remaining >= 0)
+      );
+
+      CREATE TABLE IF NOT EXISTS bookings (
+        id TEXT PRIMARY KEY,
+        reference TEXT NOT NULL UNIQUE,
+        event_id TEXT NOT NULL REFERENCES events(id),
+        event_title TEXT NOT NULL,
+        tier_id TEXT NOT NULL REFERENCES ticket_tiers(id),
+        tier_name TEXT NOT NULL,
+        attendee_name TEXT NOT NULL,
+        attendee_email TEXT NOT NULL,
+        quantity INTEGER NOT NULL CHECK (quantity > 0),
+        unit_price_cents INTEGER NOT NULL CHECK (unit_price_cents >= 0),
+        total_cents INTEGER NOT NULL CHECK (total_cents >= 0),
+        status TEXT NOT NULL,
+        payment_json TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        confirmed_at TEXT,
+        cancelled_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS waitlist_entries (
+        id TEXT PRIMARY KEY,
+        event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+        tier_id TEXT NOT NULL REFERENCES ticket_tiers(id) ON DELETE CASCADE,
+        attendee_name TEXT NOT NULL,
+        attendee_email TEXT NOT NULL,
+        desired_quantity INTEGER NOT NULL CHECK (desired_quantity > 0),
+        joined_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_tiers_event_id ON ticket_tiers(event_id);
+      CREATE INDEX IF NOT EXISTS idx_bookings_reference ON bookings(reference);
+      CREATE INDEX IF NOT EXISTS idx_waitlist_tier_joined ON waitlist_entries(tier_id, joined_at);
+    `,
+  },
+]);
+
+export function runMigrations(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at TEXT NOT NULL
+    );
+  `);
+
+  const appliedRows = db.prepare('SELECT version FROM schema_migrations').all();
+  const appliedVersions = new Set(appliedRows.map((row) => Number(row.version)));
+
+  for (const migration of MIGRATIONS) {
+    if (appliedVersions.has(migration.version)) {
+      continue;
+    }
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec(migration.sql);
+      db.prepare(
+        'INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)'
+      ).run(migration.version, migration.name, new Date().toISOString());
+      db.exec('COMMIT');
+    } catch (err) {
+      try {
+        db.exec('ROLLBACK');
+      } catch {
+        // ignore rollback error if already aborted
+      }
+      throw err;
+    }
+  }
+}

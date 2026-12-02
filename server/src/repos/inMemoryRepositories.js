@@ -1,6 +1,5 @@
 /**
- * Build 4 — In-Memory Repository Implementations
- * Decouples application services from concrete storage (ready for SQLite in Build 5).
+ * Build 4 — In-Memory Repository Implementations + Event Serialization Helper
  */
 
 import { DomainError, ErrorCodes } from '../../../src/domain/errors.js';

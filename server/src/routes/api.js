@@ -1,6 +1,5 @@
 /**
- * Build 4 — REST API Route Handlers
- * Handles JSON parsing, query parameters, path params, and HTTP status codes.
+ * Build 4 + Build 5 — REST API Route Handlers
  */
 
 import { DomainError, ErrorCodes } from '../../../src/domain/errors.js';
@@ -78,6 +77,13 @@ export async function handleApiRequest({ req, res, pathname, searchParams, servi
     if (req.method === 'PATCH' && publishMatch) {
       const event = await service.publishEvent(publishMatch[1]);
       sendJson(res, 200, { event });
+      return true;
+    }
+
+    // GET /api/bookings
+    if (req.method === 'GET' && pathname === '/api/bookings') {
+      const bookings = await service.listBookings();
+      sendJson(res, 200, { bookings });
       return true;
     }
 

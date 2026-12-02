@@ -60,7 +60,7 @@ export default function App() {
   }
 
   const apiClient = useMemo(() => createApiClient(), []);
-  const [apiMode, setApiMode] = useState(false);
+  const [sqliteMode, setSqliteMode] = useState(true);
   const [activeView, setActiveView] = useState('catalog');
   const [selectedEventId, setSelectedEventId] = useState(null);
   const [filteredCount, setFilteredCount] = useState(null);
@@ -69,49 +69,53 @@ export default function App() {
   const [apiBookings, setApiBookings] = useState([]);
   const [feedback, setFeedback] = useState(null);
 
-  const syncFromApi = useCallback(async () => {
+  const syncFromSqliteApi = useCallback(async () => {
     try {
-      const list = await apiClient.listEvents({ includeUnpublished: true });
-      setApiEvents(list);
+      const [evList, bList] = await Promise.all([
+        apiClient.listEvents({ includeUnpublished: true }),
+        apiClient.listBookings(),
+      ]);
+      setApiEvents(evList);
+      setApiBookings(bList);
     } catch (err) {
       setFeedback({
-        type: 'error',
-        text: `REST API unreachable (${err.message}). Start server with: npm run server`,
+        type: 'info',
+        text: `SQLite API (:5001) not running yet (${err.message}). Start with: npm run server — or toggle Browser Sandbox.`,
       });
     }
   }, [apiClient]);
 
   useEffect(() => {
-    if (apiMode) {
-      syncFromApi();
+    if (sqliteMode) {
+      syncFromSqliteApi();
     }
-  }, [apiMode, syncFromApi]);
+  }, [sqliteMode, syncFromSqliteApi]);
 
   void revision;
 
-  const events = apiMode
+  const events = sqliteMode
     ? apiEvents
     : localCatalogRef.current.listEvents().map(serializeEvent);
 
-  const bookings = apiMode
+  const bookings = sqliteMode
     ? apiBookings
     : Array.from(localCatalogRef.current.bookingsByRef.values()).reverse();
 
-  const handleToggleApiMode = async () => {
-    const next = !apiMode;
-    setApiMode(next);
+  const handleToggleSqliteMode = async () => {
+    const next = !sqliteMode;
+    setSqliteMode(next);
     setFeedback(null);
     if (next) {
-      await syncFromApi();
+      await syncFromSqliteApi();
     }
   };
 
   const handleCreateEvent = async (payload) => {
     try {
-      if (apiMode) {
+      if (sqliteMode) {
         const created = await apiClient.createEvent(payload);
-        await syncFromApi();
-        setFeedback({ type: 'success', text: `Created draft event via API: ${created.title}` });
+        await syncFromSqliteApi();
+        setFeedback({ type: 'success', text: `Saved draft event in SQLite: ${created.title}` });
       } else {
         const created = localCatalogRef.current.createEvent(payload);
         setRevision((r) => r + 1);
@@ -124,10 +128,10 @@ export default function App() {
 
   const handlePublishEvent = async (eventId) => {
     try {
-      if (apiMode) {
+      if (sqliteMode) {
         const pub = await apiClient.publishEvent(eventId);
-        await syncFromApi();
-        setFeedback({ type: 'success', text: `Published event via API: ${pub.title}` });
+        await syncFromSqliteApi();
+        setFeedback({ type: 'success', text: `Published event in SQLite: ${pub.title}` });
       } else {
         const ev = localCatalogRef.current.getEvent(eventId);
         ev.published = true;
@@ -141,13 +145,12 @@ export default function App() {
 
   const handleBook = async (payload) => {
     try {
-      if (apiMode) {
+      if (sqliteMode) {
         const booking = await apiClient.createBooking(payload);
-        setApiBookings((prev) => [booking, ...prev]);
-        await syncFromApi();
+        await syncFromSqliteApi();
         setFeedback({
           type: 'success',
-          text: `API Booking ${booking.reference} created (${booking.status}) — ${formatMoney(booking.totalCents)}.`,
+          text: `SQLite Booking ${booking.reference} created (${booking.status}) — ${formatMoney(booking.totalCents)}.`,
         });
       } else {
         const booking = localCatalogRef.current.bookTickets({
@@ -167,17 +170,12 @@ export default function App() {
 
   const handlePayMock = async (reference) => {
     try {
-      if (apiMode) {
-        const paid = await apiClient.payBookingMock(reference, {
-          method: 'MOCK_CARD',
-          cardLast4: '4242',
-        });
-        setApiBookings((prev) =>
-          prev.map((b) => (b.reference === reference ? paid : b))
-        );
+      if (sqliteMode) {
+        const paid = await apiClient.payBookingMock(reference);
+        await syncFromSqliteApi();
         setFeedback({
           type: 'success',
-          text: `Mock payment succeeded for ${paid.reference} -> ${paid.status}.`,
+          text: `Mock payment persisted in SQLite for ${paid.reference} -> ${paid.status}.`,
         });
       } else {
         const paid = localCatalogRef.current.transitionBooking(reference, 'CONFIRMED');
@@ -194,15 +192,12 @@ export default function App() {
 
   const handleCancelBooking = async (reference) => {
     try {
-      if (apiMode) {
+      if (sqliteMode) {
         const res = await apiClient.cancelBooking(reference);
-        setApiBookings((prev) =>
-          prev.map((b) => (b.reference === reference ? res.booking : b))
-        );
-        await syncFromApi();
+        await syncFromSqliteApi();
         setFeedback({
           type: 'success',
-          text: `Cancelled ${reference} via API (${res.booking.status}). Seats remaining: ${res.seatsRemaining}.`,
+          text: `Cancelled ${reference} in SQLite (${res.booking.status}). Seats remaining: ${res.seatsRemaining}.`,
         });
       } else {
         const res = localCatalogRef.current.cancelBooking(reference);
@@ -232,11 +227,11 @@ export default function App() {
 
   const handleTransition = async (reference, nextState) => {
     try {
-      if (apiMode && nextState === 'CONFIRMED') {
+      if (sqliteMode && nextState === 'CONFIRMED') {
         await handlePayMock(reference);
         return;
       }
-      if (apiMode && nextState === 'CANCELLED') {
+      if (sqliteMode && nextState === 'CANCELLED') {
         await handleCancelBooking(reference);
         return;
       }
@@ -263,8 +258,8 @@ export default function App() {
         setActiveView={setActiveView}
         totalCount={events.length}
         filteredCount={filteredCount ?? events.length}
-        apiMode={apiMode}
-        onToggleApiMode={handleToggleApiMode}
+        sqliteMode={sqliteMode}
+        onToggleSqliteMode={handleToggleSqliteMode}
       />
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-8 space-y-6">
@@ -287,7 +282,7 @@ export default function App() {
             onBook={handleBook}
             onPayMock={handlePayMock}
             onCancelBooking={handleCancelBooking}
-            onJoinWaitlist={!apiMode ? handleJoinWaitlist : null}
+            onJoinWaitlist={!sqliteMode ? handleJoinWaitlist : null}
             feedback={feedback}
           />
         )}
@@ -298,7 +293,7 @@ export default function App() {
       </main>
 
       <footer className="bg-white border-t border-slate-200 py-4 text-center text-xs text-slate-500">
-        EventPulse.ng &bull; Builds 1, 2, 3 &amp; 4 Combined &bull; React.js + Vite + Tailwind CSS + REST API
+        EventPulse.ng &bull; Builds 1–5 Combined &bull; SQLite + React.js + Vite + Tailwind CSS v4
       </footer>
     </div>
   );

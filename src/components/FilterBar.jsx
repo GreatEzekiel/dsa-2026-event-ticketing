@@ -18,7 +18,7 @@ export default function FilterBar({
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-bold uppercase tracking-wider text-slate-700">
-          Filter &amp; Stable Merge Sort Controls
+          Search, Filter &amp; Stable Merge Sort
         </h2>
         <button
           type="button"
@@ -38,7 +38,7 @@ export default function FilterBar({
             type="text"
             value={query}
             onChange={(e) => onQueryChange(e.target.value)}
-            placeholder="e.g. Awka, Jazz, Bootcamp..."
+            placeholder="e.g. Awka, Lagos, Bootcamp..."
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:border-emerald-500"
           />
         </div>

@@ -5,8 +5,8 @@ export default function Navbar({
   setActiveView,
   totalCount,
   filteredCount,
-  apiMode,
-  onToggleApiMode,
+  sqliteMode,
+  onToggleSqliteMode,
 }) {
   return (
     <header className="bg-slate-900 text-white border-b border-slate-800">
@@ -18,7 +18,7 @@ export default function Navbar({
           <div>
             <span className="font-bold text-lg tracking-tight">EventPulse.ng</span>
             <span className="ml-2 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
-              Builds 1–4
+              Builds 1–5 • SQLite
             </span>
           </div>
         </div>
@@ -26,15 +26,14 @@ export default function Navbar({
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <button
             type="button"
-            onClick={onToggleApiMode}
+            onClick={onToggleSqliteMode}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold border transition cursor-pointer ${
-              apiMode
+              sqliteMode
                 ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
                 : 'bg-slate-800 text-slate-300 border-slate-700'
             }`}
-            title="Switch between local domain engine and live Build 4 REST API (:5001)"
           >
-            {apiMode ? 'REST API Mode (:5001)' : 'In-Memory Domain Mode'}
+            {sqliteMode ? 'SQLite API (:5001)' : 'Browser Sandbox'}
           </button>
 
           <span className="hidden md:inline-block rounded-lg bg-slate-800 px-3 py-1.5 text-xs text-slate-300">
@@ -50,7 +49,7 @@ export default function Navbar({
                 : 'text-slate-300 hover:bg-slate-800 hover:text-white'
             }`}
           >
-            Catalog (B2)
+            Catalog (B2/B5)
           </button>
           <button
             type="button"
@@ -61,7 +60,7 @@ export default function Navbar({
                 : 'text-slate-300 hover:bg-slate-800 hover:text-white'
             }`}
           >
-            Book &amp; Pay (B1/B4)
+            Book &amp; Pay (B1/B4/B5)
           </button>
           <button
             type="button"

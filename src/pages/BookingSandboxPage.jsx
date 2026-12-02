@@ -80,7 +80,7 @@ export default function BookingSandboxPage({
         </div>
         <div className="text-xs text-slate-600">
           <p className="font-semibold text-slate-900">{event.venue}</p>
-          <p>Bookings start PENDING; pay (mock) to CONFIRM, or cancel to restore seats.</p>
+          <p>Seat deductions and cancellations commit transactionally in SQLite.</p>
         </div>
       </div>
 

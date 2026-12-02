@@ -31,7 +31,7 @@ export default function StateMachinePage({ bookings, onTransition }) {
 
         {bookings.length === 0 ? (
           <p className="text-sm text-slate-500">
-            Create a booking in <strong>Book &amp; Pay (B1/B4)</strong> first to test state transitions.
+            Create a booking in <strong>Book &amp; Pay</strong> first to test state transitions.
           </p>
         ) : (
           <div className="space-y-4">

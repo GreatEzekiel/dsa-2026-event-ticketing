@@ -16,7 +16,6 @@ export default function CatalogExplorerPage({
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [sortKey, setSortKey] = useState('dateAsc');
 
-  // Build 4 Organizer Quick-Create State
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newCity, setNewCity] = useState('Lagos');
@@ -84,7 +83,7 @@ export default function CatalogExplorerPage({
         <div>
           <h1 className="text-xl font-bold text-slate-900">Event Catalog &amp; Organizer Actions</h1>
           <p className="text-xs text-slate-600">
-            Search, filter, sort with Merge Sort, or create and publish new events.
+            Search, filter, sort with Merge Sort, and create/publish SQLite-backed events.
           </p>
         </div>
         <button
@@ -92,7 +91,7 @@ export default function CatalogExplorerPage({
           onClick={() => setShowCreateForm((prev) => !prev)}
           className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 transition cursor-pointer"
         >
-          {showCreateForm ? 'Close Event Form' : '+ Create Event (Build 4)'}
+          {showCreateForm ? 'Close Event Form' : '+ Create Event'}
         </button>
       </div>
 

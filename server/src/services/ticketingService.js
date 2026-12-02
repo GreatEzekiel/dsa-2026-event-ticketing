@@ -1,7 +1,6 @@
 /**
- * Build 4 — Application Service Layer (async/await + Dependency Injection)
- * Orchestrates createEvent, publishEvent, searchEvents, bookTickets,
- * payBookingMock, and cancelBooking over injected repositories.
+ * Build 4 + Build 5 — Application Service Layer (async/await + Dependency Injection)
+ * Uses transactional SQLite repository methods when available, with repository fallback.
  */
 
 import { DomainError, ErrorCodes } from '../../../src/domain/errors.js';
@@ -54,18 +53,19 @@ export class TicketingService {
       venue: String(venue).trim(),
       startsAt: String(startsAt),
       published: Boolean(published),
+      createdAt: this.clock().toISOString(),
       tiers: tierMap,
     };
 
-    await this.eventRepo.save(event);
-    return serializeEvent(event);
+    const saved = await this.eventRepo.save(event);
+    return serializeEvent(saved);
   }
 
   async publishEvent(eventId) {
     const event = await this.eventRepo.findById(eventId);
     event.published = true;
-    await this.eventRepo.save(event);
-    return serializeEvent(event);
+    const saved = await this.eventRepo.save(event);
+    return serializeEvent(saved);
   }
 
   async searchEvents({
@@ -113,6 +113,23 @@ export class TicketingService {
       );
     }
 
+    const nowIso = this.clock().toISOString();
+    const bookingId = this.idGenerator('bkg');
+    const reference = this.refGenerator();
+
+    if (typeof this.bookingRepo.createBookingTransactional === 'function') {
+      return this.bookingRepo.createBookingTransactional({
+        bookingId,
+        reference,
+        eventId,
+        tierId,
+        attendeeName: String(attendeeName).trim(),
+        attendeeEmail: String(attendeeEmail).trim(),
+        quantity: qty,
+        nowIso,
+      });
+    }
+
     const event = await this.eventRepo.findById(eventId);
     if (!event.published) {
       throw new DomainError(
@@ -123,11 +140,10 @@ export class TicketingService {
 
     const tier = event.tiers.get(tierId);
     if (!tier) {
-      throw new DomainError(
-        ErrorCodes.NOT_FOUND,
-        `Ticket tier not found: ${tierId}`,
-        { eventId, tierId }
-      );
+      throw new DomainError(ErrorCodes.NOT_FOUND, `Ticket tier not found: ${tierId}`, {
+        eventId,
+        tierId,
+      });
     }
 
     if (tier.seatsRemaining < qty) {
@@ -136,21 +152,14 @@ export class TicketingService {
         tier.seatsRemaining === 0
           ? `${tier.name} is sold out.`
           : `Only ${tier.seatsRemaining} seat(s) left in ${tier.name}, requested ${qty}.`,
-        {
-          eventId,
-          tierId,
-          requested: qty,
-          seatsRemaining: tier.seatsRemaining,
-        }
+        { eventId, tierId, requested: qty, seatsRemaining: tier.seatsRemaining }
       );
     }
 
     tier.seatsRemaining -= qty;
-    const nowIso = this.clock().toISOString();
-
     const booking = {
-      id: this.idGenerator('bkg'),
-      reference: this.refGenerator(),
+      id: bookingId,
+      reference,
       eventId: event.id,
       eventTitle: event.title,
       tierId: tier.id,
@@ -175,6 +184,13 @@ export class TicketingService {
     return this.bookingRepo.findByReference(reference);
   }
 
+  async listBookings() {
+    if (typeof this.bookingRepo.listAll === 'function') {
+      return this.bookingRepo.listAll();
+    }
+    return [];
+  }
+
   async payBookingMock(reference, { method = 'MOCK_CARD', cardLast4 = '4242' } = {}) {
     const booking = await this.bookingRepo.findByReference(reference);
     if (booking.status !== BookingStates.PENDING) {
@@ -197,11 +213,15 @@ export class TicketingService {
       paidAt: nowIso,
     };
 
-    await this.bookingRepo.save(booking);
-    return booking;
+    return this.bookingRepo.save(booking);
   }
 
   async cancelBooking(reference) {
+    const nowIso = this.clock().toISOString();
+    if (typeof this.bookingRepo.cancelBookingTransactional === 'function') {
+      return this.bookingRepo.cancelBookingTransactional(reference, nowIso);
+    }
+
     const booking = await this.bookingRepo.findByReference(reference);
     if (booking.status === BookingStates.CANCELLED) {
       throw new DomainError(
@@ -225,7 +245,6 @@ export class TicketingService {
       tier.seatsRemaining += booking.quantity;
     }
 
-    const nowIso = this.clock().toISOString();
     booking.status = BookingStates.CANCELLED;
     booking.cancelledAt = nowIso;
     booking.updatedAt = nowIso;
